@@ -1,0 +1,32 @@
+import java.sql.SQLException;
+import java.util.List;
+import java.time.LocalDate;
+
+public final class TaskService {
+    private final TaskRepository repository;
+
+    public TaskService(TaskRepository repository) {
+        this.repository = repository;
+    }
+
+    public List<Task> list() throws SQLException {
+        return repository.findAll();
+    }
+
+    public void add(String title, String schedule) throws SQLException {
+        repository.add(title, schedule);
+    }
+
+    public void toggle(Task task) throws SQLException {
+        if (task.recurring()) {
+            LocalDate date = task.occurrence();
+            repository.setCompletion(task.id(), date, !task.dates().contains(date));
+        } else {
+            repository.toggle(task.id());
+        }
+    }
+
+    public void delete(Task task) throws SQLException {
+        repository.delete(task.id());
+    }
+}

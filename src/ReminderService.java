@@ -1,0 +1,96 @@
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.*;
+import java.time.format.*;
+import java.util.HashSet;
+import java.util.Set;
+import java.awt.AWTException;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.MenuItem;
+import java.awt.PopupMenu;
+import java.awt.SystemTray;
+import java.awt.TrayIcon;
+import java.awt.image.BufferedImage;
+
+public final class ReminderService {
+    private static final Path CHECK_FILE = Path.of("last-check.txt");
+    private final Set<String> reminded = new HashSet<>();
+    private TrayIcon trayIcon;
+    private final TaskService service;
+
+    public ReminderService(TaskService service) {
+        this.service = service;
+    }
+
+    public void watchReminders() {
+        LocalDateTime previousCheck = readLastCheck();
+        while (true) {
+            LocalDateTime now = LocalDateTime.now();
+            try {
+                for (Task task : service.list()) {
+                    if (task.done() || task.schedule().isEmpty()) continue;
+                    LocalDateTime missed = Task.nextEvent(task.schedule(), previousCheck);
+                    while (missed.isAfter(previousCheck) && !missed.isAfter(now)) {
+                        if (!task.dates().contains(missed.toLocalDate())) notifyUser("Пропущенная задача", task.title() + " — " + missed);
+                        if (task.schedule().startsWith("D:")) break;
+                        missed = Task.nextEvent(task.schedule(), missed.plusSeconds(1));
+                    }
+                    LocalDateTime event = Task.nextEvent(task.schedule(), now);
+                    if (task.dates().contains(event.toLocalDate())) continue;
+                    String key = task.id() + ":" + event;
+                    if (!now.isBefore(event.minusMinutes(90)) && now.isBefore(event) && reminded.add(key)) {
+                        notifyUser("Напоминание о задаче", task.title() + " в " + event.toLocalTime());
+                    }
+                }
+                Files.writeString(CHECK_FILE, now.toString(), StandardCharsets.UTF_8);
+                previousCheck = now;
+            } catch (SQLException | IOException e) {
+                System.err.println("Ошибка проверки задач: " + e.getMessage());
+            }
+            try {
+                Thread.sleep(15_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private static LocalDateTime readLastCheck() {
+        try {
+            if (Files.exists(CHECK_FILE)) {
+                return LocalDateTime.parse(Files.readString(CHECK_FILE, StandardCharsets.UTF_8).trim());
+            }
+        } catch (IOException | DateTimeParseException e) {
+            System.err.println("Не удалось прочитать время последней проверки: " + e.getMessage());
+        }
+        return LocalDateTime.now();
+    }
+
+    private void notifyUser(String title, String message) {
+        System.out.println("\n" + title + ": " + message);
+        if (trayIcon != null) trayIcon.displayMessage(title, message, TrayIcon.MessageType.INFO);
+    }
+
+    public void startTray() throws AWTException {
+        BufferedImage icon = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = icon.createGraphics();
+        graphics.setColor(new Color(38, 107, 185));
+        graphics.fillOval(1, 1, 14, 14);
+        graphics.setColor(Color.WHITE);
+        graphics.drawLine(4, 8, 7, 11);
+        graphics.drawLine(7, 11, 12, 5);
+        graphics.dispose();
+        PopupMenu menu = new PopupMenu();
+        MenuItem exit = new MenuItem("Выход");
+        exit.addActionListener(event -> System.exit(0));
+        menu.add(exit);
+        trayIcon = new TrayIcon(icon, "Учёт задач", menu);
+        trayIcon.setImageAutoSize(true);
+        SystemTray.getSystemTray().add(trayIcon);
+    }
+}
