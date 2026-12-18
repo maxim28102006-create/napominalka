@@ -1,0 +1,59 @@
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 14px;
+    -fx-background-color: #f6f7fb;
+    -fx-accent: #5856d6;
+}
+.label, .button { -fx-text-fill: #242940; }
+.sidebar { -fx-background-color: white; -fx-padding: 28 20; -fx-spacing: 10; }
+.main { -fx-padding: 30 34; }
+.logo, .primary, .button:default {
+    -fx-background-color: #5856d6;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-background-radius: 10;
+    -fx-padding: 10 17;
+}
+.logo { -fx-font-size: 19px; -fx-padding: 3 9; }
+.brand { -fx-font-size: 19px; -fx-font-weight: bold; }
+.heading { -fx-font-size: 27px; -fx-font-weight: bold; }
+.button { -fx-cursor: hand; }
+.nav, .arrow, .day, .remove, .soft {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
+}
+.nav { -fx-alignment: center-left; -fx-padding: 10 14; }
+.nav:hover, .day:hover, .soft:hover, .arrow:hover { -fx-background-color: #f1f2fa; }
+.nav.active, .today { -fx-background-color: #eeedff; -fx-text-fill: #504cc4; -fx-font-weight: bold; }
+.arrow { -fx-font-size: 21px; -fx-padding: 2 9; }
+.month, .task { -fx-font-size: 15px; -fx-font-weight: bold; }
+.day, .weekday {
+    -fx-pref-width: 32;
+    -fx-pref-height: 32;
+    -fx-padding: 0;
+    -fx-alignment: center;
+    -fx-font-size: 13px;
+}
+.scheduled { -fx-underline: true; -fx-text-fill: #5856d6; }
+.day.active { -fx-background-color: #5856d6; -fx-text-fill: white; }
+.muted, .weekday, .done, .remove, .empty { -fx-text-fill: #69728a; }
+.muted, .remove { -fx-font-size: 13px; }
+.soft { -fx-text-fill: #504cc4; }
+.warning, .remove:hover { -fx-text-fill: #bc344d; }
+.empty { -fx-padding: 36 0; }
+.text-field, .combo-box, .card {
+    -fx-background-color: white;
+    -fx-border-color: #e1e4ef;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 9 13;
+}
+.text-field:focused { -fx-border-color: #7772df; }
+.main .text-field { -fx-pref-width: 305; }
+.card { -fx-padding: 15 16; -fx-background-radius: 13; -fx-border-radius: 13; }
+.scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; -fx-padding: 0; }
+.check-box .box { -fx-background-radius: 6; -fx-background-color: #d8dcee, white; -fx-background-insets: 0, 1.5; -fx-padding: 5; }
+.check-box:selected .box { -fx-background-color: #5856d6; }
+.check-box:selected .mark { -fx-background-color: white; }
+.primary:hover { -fx-background-color: #4541be; }

@@ -5,6 +5,10 @@ import java.awt.SystemTray;
 
 public final class Main {
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("--gui")) {
+            javafx.application.Application.launch(Planner.class, args);
+            return;
+        }
         TaskService service;
         try {
             Database database = new Database();

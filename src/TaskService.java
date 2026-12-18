@@ -18,8 +18,11 @@ public final class TaskService {
     }
 
     public void toggle(Task task) throws SQLException {
+        toggle(task, task.recurring() ? task.occurrence() : null);
+    }
+
+    public void toggle(Task task, LocalDate date) throws SQLException {
         if (task.recurring()) {
-            LocalDate date = task.occurrence();
             repository.setCompletion(task.id(), date, !task.dates().contains(date));
         } else {
             repository.toggle(task.id());

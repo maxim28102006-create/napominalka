@@ -1,0 +1,322 @@
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Executors;
+
+public class Planner extends Application {
+    private final Locale ru = Locale.forLanguageTag("ru");
+    private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", ru);
+    private final VBox rows = new VBox(10);
+    private final VBox sidebar = new VBox(6);
+    private final Label heading = label("", "heading");
+    private final Label status = label("", "muted");
+    private final GridPane calendar = new GridPane();
+    private final Label monthName = label("", "month");
+    private final TextField search = new TextField();
+    private final String[] filters = {"Все задачи", "Сегодня", "Без даты", "Выполненные"};
+    private final Button[] navigation = new Button[filters.length];
+    private final java.util.concurrent.ExecutorService worker =
+            Executors.newSingleThreadExecutor(r -> new Thread(r, "planner-db"));
+    private YearMonth month = YearMonth.now();
+    private LocalDate selected;
+    private int filter;
+    private List<Task> tasks = List.of();
+    private TaskService service;
+    private Stage window;
+    private BorderPane root;
+
+    private static Label label(String text, String style) {
+        Label label = new Label(text);
+        label.getStyleClass().add(style);
+        return label;
+    }
+
+    private static Button button(String title, String style, Runnable action) {
+        Button button = new Button(title);
+        button.getStyleClass().add(style);
+        button.setOnAction(e -> action.run());
+        return button;
+    }
+
+    private static HBox line(double gap, javafx.scene.Node... children) {
+        HBox box = new HBox(gap, children);
+        box.setAlignment(Pos.CENTER_LEFT);
+        return box;
+    }
+
+    private static Region spacer() {
+        Region space = new Region();
+        HBox.setHgrow(space, Priority.ALWAYS);
+        return space;
+    }
+
+    @Override public void start(Stage stage) {
+        window = stage;
+        try {
+            service = new TaskService(new TaskRepository(new Database(), System.getProperty("user.name")));
+        } catch (Exception e) {
+            error(e);
+            Platform.exit();
+            return;
+        }
+        sidebar.getStyleClass().add("sidebar");
+        sidebar.getChildren().add(line(10, label("✓", "logo"), label("Напоминалка", "brand")));
+        sidebar.getChildren().add(new Region());
+        for (int i = 0; i < filters.length; i++) {
+            int index = i;
+            navigation[i] = button(filters[i], "nav", () -> {
+                filter = index;
+                selected = index == 1 ? LocalDate.now() : null;
+                if (selected != null) month = YearMonth.from(selected);
+                render();
+            });
+            navigation[i].setMaxWidth(Double.MAX_VALUE);
+            sidebar.getChildren().add(navigation[i]);
+        }
+        sidebar.getChildren().addAll(new Separator(), line(3, monthName, spacer(),
+                button("‹", "arrow", () -> shift(-1)), button("›", "arrow", () -> shift(1))), calendar);
+        search.setPromptText("Поиск по названию");
+        search.textProperty().addListener((o, before, after) -> render());
+        ScrollPane scroll = new ScrollPane(rows);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        VBox main = new VBox(18, line(10, heading, spacer(), button("+  Новая задача", "primary", this::create)),
+                line(10, search, spacer(), button("Обновить", "soft", () -> update(() -> {}))), status, scroll);
+        main.getStyleClass().add("main");
+        root = new BorderPane(main);
+        root.setLeft(sidebar);
+        Scene scene = new Scene(root, 980, 650);
+        scene.getStylesheets().add(Path.of("planner.css").toUri().toString());
+        stage.setScene(scene);
+        stage.setTitle("Напоминалка");
+        stage.setMinWidth(850);
+        stage.setMinHeight(610);
+        stage.show();
+        update(() -> {});
+        ReminderService reminders = new ReminderService(service);
+        try {
+            if (java.awt.SystemTray.isSupported()) reminders.startTray();
+        } catch (java.awt.AWTException e) {
+            error(e);
+        }
+        Thread thread = new Thread(reminders::watchReminders, "reminders");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    @Override public void stop() {
+        worker.shutdown();
+        if (java.awt.SystemTray.isSupported()) {
+            var tray = java.awt.SystemTray.getSystemTray();
+            for (var icon : tray.getTrayIcons()) tray.remove(icon);
+        }
+    }
+
+    private void shift(int amount) {
+        month = month.plusMonths(amount);
+        drawCalendar();
+    }
+
+    private void drawCalendar() {
+        String title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", ru));
+        monthName.setText(Character.toUpperCase(title.charAt(0)) + title.substring(1));
+        calendar.getChildren().clear();
+        String[] names = {"Пн","Вт","Ср","Чт","Пт","Сб","Вс"};
+        for (int i = 0; i < 7; i++) calendar.add(label(names[i], "weekday"), i, 0);
+        int cell = month.atDay(1).getDayOfWeek().getValue() - 1;
+        for (int i = 1; i <= month.lengthOfMonth(); i++, cell++) {
+            LocalDate date = month.atDay(i);
+            Button day = button(String.valueOf(i), "day", () -> {
+                filter = -1;
+                selected = date;
+                render();
+            });
+            if (date.equals(LocalDate.now())) day.getStyleClass().add("today");
+            if (tasks.stream().anyMatch(t -> matches(t, date))) day.getStyleClass().add("scheduled");
+            if (date.equals(selected)) day.getStyleClass().add("active");
+            calendar.add(day, cell % 7, cell / 7 + 1);
+        }
+    }
+
+    private boolean matches(Task task, LocalDate date) {
+        if (task.schedule().isEmpty()) return false;
+        String[] fields = task.schedule().split(":");
+        return switch (fields[0]) {
+            case "D" -> date.toString().equals(fields[1]);
+            case "W" -> date.getDayOfWeek().getValue() == Integer.parseInt(fields[1]);
+            case "M" -> date.getDayOfMonth() == Integer.parseInt(fields[1]);
+            default -> false;
+        };
+    }
+
+    private void render() {
+        heading.setText(filter < 0 ? selected.format(dateFormat) : filters[filter]);
+        for (int i = 0; i < navigation.length; i++) {
+            navigation[i].getStyleClass().remove("active");
+            if (filter == i) navigation[i].getStyleClass().add("active");
+        }
+        drawCalendar();
+        rows.getChildren().clear();
+        int done = 0;
+        for (Task task : tasks) {
+            if (selected != null && !matches(task, selected)) continue;
+            if (filter == 2 && !task.schedule().isEmpty()) continue;
+            if (!task.title().toLowerCase(ru).contains(search.getText().strip().toLowerCase(ru))) continue;
+            LocalDate date = selected;
+            if (task.recurring() && date == null) date = task.occurrence();
+            boolean checked = task.recurring() ? task.dates().contains(date) : task.done();
+            if (filter == 3 && !checked) continue;
+            if (checked) done++;
+            rows.getChildren().add(card(task, date, checked));
+        }
+        int count = rows.getChildren().size();
+        status.setText("Всего: " + count + "     •     Выполнено: " + done);
+        if (count == 0) rows.getChildren().add(label("Здесь пока нет задач", "empty"));
+    }
+
+    private HBox card(Task task, LocalDate date, boolean checked) {
+        CheckBox box = new CheckBox();
+        box.setSelected(checked);
+        box.setAccessibleText(task.title());
+        box.setOnAction(e -> update(() -> service.toggle(task, date)));
+        String info = "Без даты";
+        if (!task.schedule().isEmpty()) {
+            String[] parts = task.schedule().split(":", 3);
+            info = switch (parts[0]) {
+                case "W" -> "Еженедельно · " + date.format(dateFormat);
+                case "M" -> "Ежемесячно · " + date.format(dateFormat);
+                default -> LocalDate.parse(parts[1]).format(dateFormat);
+            };
+            info += "  ·  " + parts[2];
+        }
+        Label title = label(task.title(), checked ? "done" : "task");
+        title.setWrapText(true);
+        VBox details = new VBox(4, title, label(info, "muted"));
+        details.setMinWidth(0);
+        HBox.setHgrow(details, Priority.ALWAYS);
+        Button remove = button("Удалить", "remove", () -> {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    task.recurring() ? "Будут удалены все повторения и история выполнения." : task.title(),
+                    ButtonType.YES, ButtonType.NO);
+            confirm.initOwner(window);
+            confirm.setTitle("Удаление задачи");
+            confirm.setHeaderText("Удалить задачу?");
+            if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES)
+                update(() -> service.delete(task));
+        });
+        HBox card = line(14, box, details, remove);
+        card.getStyleClass().add("card");
+        return card;
+    }
+
+    private void create() {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.initOwner(window);
+        dialog.setTitle("Новая задача");
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().addAll(root.getScene().getStylesheets());
+        TextField name = new TextField();
+        name.setPromptText("Например, йога");
+        ComboBox<String> repeat = new ComboBox<>();
+        repeat.getItems().addAll("Без даты", "Один раз", "Каждую неделю", "Каждый месяц");
+        repeat.setMaxWidth(Double.MAX_VALUE);
+        DatePicker date = new DatePicker(selected == null ? LocalDate.now() : selected);
+        date.setEditable(false);
+        TextField time = new TextField("16:00");
+        time.setPrefColumnCount(5);
+        Label hint = label("", "muted");
+        VBox timing = new VBox(8, label("Дата и время", "task"), line(10, date, time), hint);
+        Runnable describe = () -> {
+            int mode = repeat.getSelectionModel().getSelectedIndex();
+            timing.setVisible(mode > 0);
+            timing.setManaged(mode > 0);
+            LocalDate day = date.getValue();
+            if (day != null) hint.setText(switch (mode) {
+                case 2 -> "День недели: " + day.format(DateTimeFormatter.ofPattern("EEEE", ru));
+                case 3 -> "Каждый месяц, " + day.getDayOfMonth() + "-го числа";
+                default -> "Напоминание за 90 минут";
+            });
+        };
+        repeat.setOnAction(e -> describe.run());
+        date.setOnAction(e -> describe.run());
+        repeat.getSelectionModel().select(selected == null ? 0 : 1);
+        describe.run();
+        Label warning = label("", "warning");
+        VBox form = new VBox(10, label("Название", "task"), name, label("Расписание", "task"), repeat, timing, warning);
+        form.setPrefSize(365, 305);
+        pane.setContent(form);
+        ButtonType save = new ButtonType("Добавить", ButtonBar.ButtonData.OK_DONE);
+        pane.getButtonTypes().addAll(save, ButtonType.CANCEL);
+        ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Отмена");
+        pane.lookupButton(save).addEventFilter(javafx.event.ActionEvent.ACTION, e -> {
+            try {
+                if (name.getText().isBlank()) throw new IllegalArgumentException();
+                String schedule = schedule(repeat.getSelectionModel().getSelectedIndex(), date.getValue(), time.getText());
+                filter = 0;
+                selected = null;
+                search.clear();
+                update(() -> service.add(name.getText().strip(), schedule));
+            } catch (DateTimeException | IllegalArgumentException ex) {
+                warning.setText("Проверь название, дату и время (ЧЧ:ММ)");
+                e.consume();
+            }
+        });
+        dialog.showAndWait();
+    }
+
+    static String schedule(int mode, LocalDate day, String input) {
+        if (mode == 0) return "";
+        if (day == null) throw new IllegalArgumentException();
+        LocalTime time = LocalTime.parse(input.strip(),
+                DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT));
+        return switch (mode) {
+            case 1 -> "D:" + day + ":" + time;
+            case 2 -> "W:" + day.getDayOfWeek().getValue() + ":" + time;
+            case 3 -> "M:" + day.getDayOfMonth() + ":" + time;
+            default -> throw new IllegalArgumentException();
+        };
+    }
+
+    private interface Operation {
+        void run() throws SQLException;
+    }
+
+    private void update(Operation operation) {
+        root.setDisable(true);
+        worker.execute(() -> {
+            try {
+                operation.run();
+                List<Task> fresh = service.list();
+                Platform.runLater(() -> {
+                    tasks = fresh;
+                    render();
+                    root.setDisable(false);
+                });
+            } catch (SQLException ex) {
+                Platform.runLater(() -> {
+                    render();
+                    root.setDisable(false);
+                    error(ex);
+                });
+            }
+        });
+    }
+
+    private void error(Exception ex) {
+        Alert alert = new Alert(Alert.AlertType.ERROR, ex.getMessage());
+        alert.setHeaderText("Не удалось загрузить или сохранить задачи");
+        alert.showAndWait();
+    }
+}
