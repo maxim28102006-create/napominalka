@@ -2,7 +2,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.sql.*;
+import java.util.Properties;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -28,8 +29,9 @@ public class Main {
 
     public static void main(String[] args) {
         try {
+            initialize();
             load();
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | SQLException | IllegalArgumentException e) {
             System.err.println("Не удалось прочитать задачи: " + e.getMessage());
             return;
         }
@@ -68,13 +70,13 @@ public class Main {
             if (choice.equals("0")) return;
             try {
                 switch (choice) {
-                    case "1" -> show();
+                    case "1" -> { load(); show(); }
                     case "2" -> add(scanner);
                     case "3" -> changeStatus(scanner);
                     case "4" -> delete(scanner);
                     default -> System.out.println("Выберите пункт меню от 0 до 4.");
                 }
-            } catch (IOException e) {
+            } catch (SQLException e) {
                 System.err.println("Не удалось сохранить изменения: " + e.getMessage());
             }
         }
@@ -84,11 +86,11 @@ public class Main {
         if (tasks.isEmpty()) System.out.println("Задач пока нет.");
         for (int i = 0; i < tasks.size(); i++) {
             Task task = tasks.get(i);
-            System.out.printf("%d. [%s] %s %s%n", i + 1, task.done ? "x" : " ", task.title, task.schedule);
+            System.out.printf("%d. [%s] %s %s%n", i + 1, task.checked() ? "x" : " ", task.title, task.schedule + task.dateLabel());
         }
     }
 
-    private static synchronized void add(Scanner scanner) throws IOException {
+    private static synchronized void add(Scanner scanner) throws SQLException {
         System.out.print("Название задачи: ");
         String title = scanner.nextLine().trim();
         if (title.isEmpty() || title.contains("\t") || title.contains("\n")) {
@@ -121,33 +123,37 @@ public class Main {
                 System.out.print("Время (ЧЧ:ММ): ");
                 schedule += ":" + LocalTime.parse(scanner.nextLine().trim(), DateTimeFormatter.ofPattern("HH:mm"));
             }
-        } catch (DateTimeException | NumberFormatException e) {
+        } catch (DateTimeException | IllegalArgumentException e) {
             System.out.println("Некорректная дата, день или время.");
             return;
         }
-        List<Task> updated = new ArrayList<>(tasks);
-        updated.add(new Task(title, false, schedule));
-        save(updated);
-        tasks.add(new Task(title, false, schedule));
+        try (Connection db = connect()) {
+            insert(db, title, schedule, false);
+        }
+        load();
     }
 
-    private static synchronized void changeStatus(Scanner scanner) throws IOException {
+    private static synchronized void changeStatus(Scanner scanner) throws SQLException {
+        load();
         int index = readIndex(scanner);
         if (index < 0) return;
-        List<Task> updated = new ArrayList<>(tasks);
-        Task old = tasks.get(index);
-        updated.set(index, new Task(old.title, !old.done, old.schedule));
-        save(updated);
-        tasks.set(index, updated.get(index));
+        Task task = tasks.get(index);
+        if (task.recurring()) {
+            try (Connection db = connect()) {
+                writeOccurrence(db, task.id, task.occurrence(), !task.checked());
+            }
+        } else {
+            execute("UPDATE tasks SET completed = NOT completed WHERE task_id=? AND user_id=?", task.id);
+        }
+        load();
     }
 
-    private static synchronized void delete(Scanner scanner) throws IOException {
+    private static synchronized void delete(Scanner scanner) throws SQLException {
+        load();
         int index = readIndex(scanner);
         if (index < 0) return;
-        List<Task> updated = new ArrayList<>(tasks);
-        updated.remove(index);
-        save(updated);
-        tasks.remove(index);
+        execute("DELETE FROM tasks WHERE task_id=? AND user_id=?", tasks.get(index).id);
+        load();
     }
 
     private static int readIndex(Scanner scanner) {
@@ -163,35 +169,108 @@ public class Main {
         return -1;
     }
 
-    private static void load() throws IOException {
-        if (!Files.exists(DATA_FILE)) {
-            tasks.clear();
-            return;
+    private static final Properties config = new Properties();
+    private static long userId;
+
+    private static Connection connect() throws SQLException {
+        return DriverManager.getConnection("jdbc:postgresql://127.0.0.1:5432/napominalka", config);
+    }
+
+    private static void initialize() throws IOException, SQLException {
+        try (var input = Files.newInputStream(Path.of("db.properties"))) {
+            config.load(input);
         }
-        List<Task> loaded = new ArrayList<>();
-        for (String line : Files.readAllLines(DATA_FILE, StandardCharsets.UTF_8)) {
-            String[] parts = line.split("\t", 3);
-            if (parts.length < 2 || !(parts[0].equals("0") || parts[0].equals("1")) || parts[1].isBlank()) {
-                throw new IllegalArgumentException("повреждён файл tasks.txt");
+        try (Connection db = connect()) {
+            db.setAutoCommit(false);
+            String name = System.getProperty("user.name");
+            try (var create = db.prepareStatement("INSERT INTO users(username) VALUES (?) ON CONFLICT DO NOTHING")) {
+                create.setString(1, name);
+                create.executeUpdate();
             }
-            String schedule = parts.length == 3 ? parts[2] : "";
-            if (!schedule.isEmpty()) nextEvent(schedule, LocalDateTime.now());
-            loaded.add(new Task(parts[1], parts[0].equals("1"), schedule));
+            boolean imported;
+            try (var find = db.prepareStatement("SELECT user_id, imported FROM users WHERE username=? FOR UPDATE")) {
+                find.setString(1, name);
+                try (var rows = find.executeQuery()) {
+                    rows.next();
+                    userId = rows.getLong(1);
+                    imported = rows.getBoolean(2);
+                }
+            }
+            if (!imported) {
+                if (Files.exists(DATA_FILE)) {
+                    for (String line : Files.readAllLines(DATA_FILE)) {
+                        String[] fields = line.split("\t", 3);
+                        if (fields.length < 2 || !fields[0].matches("[01]") || fields[1].isBlank())
+                            throw new IllegalArgumentException("Повреждён tasks.txt");
+                        insert(db, fields[1], fields.length == 3 ? fields[2] : "", fields[0].equals("1"));
+                    }
+                }
+                try (var mark = db.prepareStatement("UPDATE users SET imported=true WHERE user_id=?")) {
+                    mark.setLong(1, userId);
+                    mark.executeUpdate();
+                }
+            }
+            db.commit();
+        }
+    }
+
+    private static void insert(Connection db, String title, String schedule, boolean done) throws SQLException {
+        Task task = new Task(0, title, done, schedule, new HashSet<>());
+        if (!schedule.isEmpty()) nextEvent(schedule, LocalDateTime.now());
+        String sql = "INSERT INTO tasks(user_id,note,schedule,completed) VALUES (?,?,?,?) RETURNING task_id";
+        try (var stmt = db.prepareStatement(sql)) {
+            stmt.setLong(1, userId);
+            stmt.setString(2, title);
+            stmt.setString(3, schedule);
+            stmt.setBoolean(4, done && !task.recurring());
+            try (var rows = stmt.executeQuery()) {
+                rows.next();
+                if (done && task.recurring()) writeOccurrence(db, rows.getLong(1), task.occurrence(), true);
+            }
+        }
+    }
+
+    private static void execute(String sql, long id) throws SQLException {
+        try (Connection db = connect(); var stmt = db.prepareStatement(sql)) {
+            stmt.setLong(1, id);
+            stmt.setLong(2, userId);
+            stmt.executeUpdate();
+        }
+    }
+
+    private static void writeOccurrence(Connection db, long id, LocalDate date, boolean checked) throws SQLException {
+        String sql = checked
+                ? "INSERT INTO task_completions(occurrence_date,task_id) SELECT ?,task_id FROM tasks WHERE task_id=? AND user_id=? ON CONFLICT DO NOTHING"
+                : "DELETE FROM task_completions WHERE occurrence_date=? AND task_id IN (SELECT task_id FROM tasks WHERE task_id=? AND user_id=?)";
+        try (var stmt = db.prepareStatement(sql)) {
+            stmt.setObject(1, date);
+            stmt.setLong(2, id);
+            stmt.setLong(3, userId);
+            stmt.executeUpdate();
+        }
+    }
+
+    private static void load() throws SQLException {
+        List<Task> loaded = new ArrayList<>();
+        String sql = "SELECT t.task_id,note,completed,schedule,occurrence_date FROM tasks t "
+                + "LEFT JOIN task_completions USING(task_id) WHERE user_id=? ORDER BY t.task_id";
+        try (Connection db = connect(); var stmt = db.prepareStatement(sql)) {
+            stmt.setLong(1, userId);
+            try (var rows = stmt.executeQuery()) {
+                Task current = null;
+                while (rows.next()) {
+                    long id = rows.getLong(1);
+                    if (current == null || current.id != id) {
+                        current = new Task(id, rows.getString(2), rows.getBoolean(3), rows.getString(4), new HashSet<>());
+                        loaded.add(current);
+                    }
+                    LocalDate date = rows.getObject(5, LocalDate.class);
+                    if (date != null) current.dates.add(date);
+                }
+            }
         }
         tasks.clear();
         tasks.addAll(loaded);
-    }
-
-    private static void save(List<Task> updated) throws IOException {
-        Path temporary = Path.of("tasks.txt.tmp");
-        List<String> lines = new ArrayList<>();
-        for (Task task : updated) lines.add((task.done ? "1" : "0") + "\t" + task.title + "\t" + task.schedule);
-        Files.write(temporary, lines, StandardCharsets.UTF_8);
-        try {
-            Files.move(temporary, DATA_FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(temporary, DATA_FILE, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 
     private static void watchReminders() {
@@ -202,20 +281,21 @@ public class Main {
                 if (trayIcon != null) {
                     try {
                         load();
-                    } catch (IOException | IllegalArgumentException e) {
+                    } catch (SQLException | IllegalArgumentException e) {
                         System.err.println("Не удалось обновить задачи: " + e.getMessage());
                     }
                 }
                 for (Task task : tasks) {
                     if (task.done || task.schedule.isEmpty()) continue;
-                    LocalDateTime missed = nextEvent(task.schedule, previousCheck.minusSeconds(1));
+                    LocalDateTime missed = nextEvent(task.schedule, previousCheck);
                     while (missed.isAfter(previousCheck) && !missed.isAfter(now)) {
-                        notifyUser("Пропущенная задача", task.title + " — " + missed);
+                        if (!task.dates.contains(missed.toLocalDate())) notifyUser("Пропущенная задача", task.title + " — " + missed);
                         if (task.schedule.startsWith("D:")) break;
                         missed = nextEvent(task.schedule, missed.plusSeconds(1));
                     }
                     LocalDateTime event = nextEvent(task.schedule, now);
-                    String key = task.title + event;
+                    if (task.dates.contains(event.toLocalDate())) continue;
+                    String key = task.id + ":" + event;
                     if (!now.isBefore(event.minusMinutes(90)) && now.isBefore(event) && reminded.add(key)) {
                         notifyUser("Напоминание о задаче", task.title + " в " + event.toLocalTime());
                     }
@@ -284,5 +364,21 @@ public class Main {
         return now.plusMonths(2);
     }
 
-    private record Task(String title, boolean done, String schedule) { }
+    private record Task(long id, String title, boolean done, String schedule, Set<LocalDate> dates) {
+        boolean recurring() {
+            return schedule.startsWith("W:") || schedule.startsWith("M:");
+        }
+
+        LocalDate occurrence() {
+            return nextEvent(schedule, LocalDate.now().atStartOfDay().minusNanos(1)).toLocalDate();
+        }
+
+        boolean checked() {
+            return recurring() ? dates.contains(occurrence()) : done;
+        }
+
+        String dateLabel() {
+            return recurring() ? " (" + occurrence() + ")" : "";
+        }
+    }
 }

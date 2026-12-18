@@ -1,4 +1,6 @@
 out/
+target/
+db.properties
 tasks.txt
 tasks.txt.tmp
 last-check.txt
