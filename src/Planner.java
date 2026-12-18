@@ -32,6 +32,7 @@ public class Planner extends Application {
     private LocalDate selected;
     private int filter;
     private List<Task> tasks = List.of();
+    private final java.util.Set<Long> pending = new java.util.HashSet<>();
     private TaskService service;
     private Stage window;
     private BorderPane root;
@@ -84,8 +85,15 @@ public class Planner extends Application {
             navigation[i].setMaxWidth(Double.MAX_VALUE);
             sidebar.getChildren().add(navigation[i]);
         }
-        sidebar.getChildren().addAll(new Separator(), line(3, monthName, spacer(),
+        sidebar.setPrefWidth(264);
+        VBox calendarPanel = new VBox(6, line(3, monthName, spacer(),
                 button("‹", "arrow", () -> shift(-1)), button("›", "arrow", () -> shift(1))), calendar);
+        ToggleButton calendarButton = new ToggleButton("Календарь");
+        calendarButton.getStyleClass().add("nav");
+        calendarButton.setMaxWidth(Double.MAX_VALUE);
+        calendarPanel.visibleProperty().bind(calendarButton.selectedProperty());
+        calendarPanel.managedProperty().bind(calendarButton.selectedProperty());
+        sidebar.getChildren().addAll(calendarButton, calendarPanel);
         search.setPromptText("Поиск по названию");
         search.textProperty().addListener((o, before, after) -> render());
         ScrollPane scroll = new ScrollPane(rows);
@@ -106,6 +114,7 @@ public class Planner extends Application {
         stage.show();
         update(() -> {});
         ReminderService reminders = new ReminderService(service);
+        reminders.onUndatedReminder((id, date) -> Platform.runLater(() -> update(() -> {})));
         try {
             if (java.awt.SystemTray.isSupported()) reminders.startTray();
         } catch (java.awt.AWTException e) {
@@ -144,20 +153,44 @@ public class Planner extends Application {
                 render();
             });
             if (date.equals(LocalDate.now())) day.getStyleClass().add("today");
-            if (tasks.stream().anyMatch(t -> matches(t, date))) day.getStyleClass().add("scheduled");
+            List<String> colors = tasks.stream().filter(t -> t.occursOn(date))
+                    .map(t -> t.schedule().isEmpty() ? "undated" : marker(t, t.done() || t.dates().contains(date)))
+                    .distinct().sorted().toList();
+            if (!colors.isEmpty()) {
+                day.setGraphic(dayCircle(i, colors));
+                day.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                day.setAccessibleText(date.format(dateFormat));
+            }
             if (date.equals(selected)) day.getStyleClass().add("active");
             calendar.add(day, cell % 7, cell / 7 + 1);
         }
     }
 
-    private boolean matches(Task task, LocalDate date) {
-        if (task.schedule().isEmpty()) return false;
-        String[] fields = task.schedule().split(":");
-        return switch (fields[0]) {
-            case "D" -> date.toString().equals(fields[1]);
-            case "W" -> date.getDayOfWeek().getValue() == Integer.parseInt(fields[1]);
-            case "M" -> date.getDayOfMonth() == Integer.parseInt(fields[1]);
-            default -> false;
+    static StackPane dayCircle(int number, List<String> colors) {
+        StackPane circle = new StackPane();
+        circle.setMinSize(28, 28);
+        circle.setPrefSize(28, 28);
+        double angle = 360.0 / colors.size();
+        for (int i = 0; i < colors.size(); i++) {
+            var sector = new javafx.scene.shape.Arc(14, 14, 14, 14, 90 + i * angle, angle);
+            sector.setType(javafx.scene.shape.ArcType.ROUND);
+            sector.setManaged(false);
+            sector.getStyleClass().add(colors.get(i));
+            circle.getChildren().add(sector);
+        }
+        circle.getChildren().add(label(String.valueOf(number), "day-number"));
+        circle.setMouseTransparent(true);
+        return circle;
+    }
+
+    private String marker(Task task, boolean checked) {
+        if (checked) return "completed";
+        if (task.schedule().isEmpty()) return "undated";
+        return switch (task.schedule().charAt(0)) {
+            case 'A' -> "daily";
+            case 'W' -> "weekly";
+            case 'M' -> "monthly";
+            default -> "once";
         };
     }
 
@@ -171,7 +204,7 @@ public class Planner extends Application {
         rows.getChildren().clear();
         int done = 0;
         for (Task task : tasks) {
-            if (selected != null && !matches(task, selected)) continue;
+            if (selected != null && !task.occursOn(selected)) continue;
             if (filter == 2 && !task.schedule().isEmpty()) continue;
             if (!task.title().toLowerCase(ru).contains(search.getText().strip().toLowerCase(ru))) continue;
             LocalDate date = selected;
@@ -190,11 +223,17 @@ public class Planner extends Application {
         CheckBox box = new CheckBox();
         box.setSelected(checked);
         box.setAccessibleText(task.title());
-        box.setOnAction(e -> update(() -> service.toggle(task, date)));
-        String info = "Без даты";
+        box.setDisable(pending.contains(task.id()));
+        box.setOnAction(e -> {
+            pending.add(task.id());
+            box.setDisable(true);
+            update(() -> service.toggle(task, date), () -> pending.remove(task.id()));
+        });
+        String info = "Без даты · 2–3 напоминания в месяц";
         if (!task.schedule().isEmpty()) {
             String[] parts = task.schedule().split(":", 3);
             info = switch (parts[0]) {
+                case "A" -> "Ежедневно · " + date.format(dateFormat);
                 case "W" -> "Еженедельно · " + date.format(dateFormat);
                 case "M" -> "Ежемесячно · " + date.format(dateFormat);
                 default -> LocalDate.parse(parts[1]).format(dateFormat);
@@ -216,7 +255,9 @@ public class Planner extends Application {
             if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES)
                 update(() -> service.delete(task));
         });
-        HBox card = line(14, box, details, remove);
+        Region stripe = new Region();
+        stripe.getStyleClass().addAll("stripe", marker(task, checked));
+        HBox card = line(14, stripe, box, details, remove);
         card.getStyleClass().add("card");
         return card;
     }
@@ -230,20 +271,22 @@ public class Planner extends Application {
         TextField name = new TextField();
         name.setPromptText("Например, йога");
         ComboBox<String> repeat = new ComboBox<>();
-        repeat.getItems().addAll("Без даты", "Один раз", "Каждую неделю", "Каждый месяц");
+        repeat.getItems().addAll("Без даты", "Один раз", "Каждую неделю", "Каждый месяц", "Ежедневно");
         repeat.setMaxWidth(Double.MAX_VALUE);
         DatePicker date = new DatePicker(selected == null ? LocalDate.now() : selected);
         date.setEditable(false);
         TextField time = new TextField("16:00");
         time.setPrefColumnCount(5);
         Label hint = label("", "muted");
-        VBox timing = new VBox(8, label("Дата и время", "task"), line(10, date, time), hint);
+        VBox timing = new VBox(8, label("Дата и время", "task"), line(10, date, time));
         Runnable describe = () -> {
             int mode = repeat.getSelectionModel().getSelectedIndex();
             timing.setVisible(mode > 0);
             timing.setManaged(mode > 0);
             LocalDate day = date.getValue();
             if (day != null) hint.setText(switch (mode) {
+                case 0 -> "2–3 раза в месяц в 12:00, интервал от 9 дней";
+                case 4 -> "Ежедневно с выбранной даты · за 90 минут";
                 case 2 -> "День недели: " + day.format(DateTimeFormatter.ofPattern("EEEE", ru));
                 case 3 -> "Каждый месяц, " + day.getDayOfMonth() + "-го числа";
                 default -> "Напоминание за 90 минут";
@@ -254,7 +297,7 @@ public class Planner extends Application {
         repeat.getSelectionModel().select(selected == null ? 0 : 1);
         describe.run();
         Label warning = label("", "warning");
-        VBox form = new VBox(10, label("Название", "task"), name, label("Расписание", "task"), repeat, timing, warning);
+        VBox form = new VBox(10, label("Название", "task"), name, label("Расписание", "task"), repeat, timing, hint, warning);
         form.setPrefSize(365, 305);
         pane.setContent(form);
         ButtonType save = new ButtonType("Добавить", ButtonBar.ButtonData.OK_DONE);
@@ -283,8 +326,9 @@ public class Planner extends Application {
                 DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT));
         return switch (mode) {
             case 1 -> "D:" + day + ":" + time;
-            case 2 -> "W:" + day.getDayOfWeek().getValue() + ":" + time;
-            case 3 -> "M:" + day.getDayOfMonth() + ":" + time;
+            case 4 -> "A:" + day + ":" + time;
+            case 2 -> "W:" + day + ":" + time;
+            case 3 -> "M:" + day + ":" + time;
             default -> throw new IllegalArgumentException();
         };
     }
@@ -294,20 +338,23 @@ public class Planner extends Application {
     }
 
     private void update(Operation operation) {
-        root.setDisable(true);
+        update(operation, () -> {});
+    }
+
+    private void update(Operation operation, Runnable finish) {
         worker.execute(() -> {
             try {
                 operation.run();
                 List<Task> fresh = service.list();
                 Platform.runLater(() -> {
                     tasks = fresh;
+                    finish.run();
                     render();
-                    root.setDisable(false);
                 });
             } catch (SQLException ex) {
                 Platform.runLater(() -> {
+                    finish.run();
                     render();
-                    root.setDisable(false);
                     error(ex);
                 });
             }

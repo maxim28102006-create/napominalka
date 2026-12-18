@@ -22,6 +22,12 @@ public final class ReminderService {
     private TrayIcon trayIcon;
     private final TaskService service;
 
+    private java.util.function.BiConsumer<Long, LocalDate> onReminder = (id, date) -> {};
+
+    public void onUndatedReminder(java.util.function.BiConsumer<Long, LocalDate> listener) {
+        onReminder = listener;
+    }
+
     public ReminderService(TaskService service) {
         this.service = service;
     }
@@ -32,7 +38,11 @@ public final class ReminderService {
             LocalDateTime now = LocalDateTime.now();
             try {
                 for (Task task : service.list()) {
-                    if (task.done() || task.schedule().isEmpty()) continue;
+                    if (task.done()) continue;
+                    if (task.schedule().isEmpty()) {
+                        checkUndated(task, now);
+                        continue;
+                    }
                     LocalDateTime missed = Task.nextEvent(task.schedule(), previousCheck);
                     while (missed.isAfter(previousCheck) && !missed.isAfter(now)) {
                         if (!task.dates().contains(missed.toLocalDate())) notifyUser("Пропущенная задача", task.title() + " — " + missed);
@@ -58,6 +68,27 @@ public final class ReminderService {
                 return;
             }
         }
+    }
+
+    static Set<Integer> reminderDays(long taskId, YearMonth month) {
+        long seed = taskId * 31 + month.getLong(java.time.temporal.ChronoField.PROLEPTIC_MONTH);
+        var random = new java.util.SplittableRandom(seed);
+        int first = random.nextInt(1, 6);
+        int second = first + random.nextInt(9, 12);
+        int third = second + random.nextInt(9, 12);
+        // Keep eight free days before the next month's earliest possible reminder.
+        if (third <= month.lengthOfMonth() - 8) return Set.of(first, second, third);
+        return Set.of(first, second);
+    }
+
+    private void checkUndated(Task task, LocalDateTime now) throws SQLException {
+        LocalDate today = now.toLocalDate();
+        if (now.toLocalTime().isBefore(LocalTime.NOON)) return;
+        String key = task.id() + ":undated:" + today;
+        if (reminded.contains(key) || !reminderDays(task.id(), YearMonth.from(today)).contains(today.getDayOfMonth())) return;
+        if (service.claimReminder(task, today)) notifyUser("Задача без даты", task.title());
+        onReminder.accept(task.id(), today);
+        reminded.add(key);
     }
 
     private static void saveLastCheck(LocalDateTime now) throws IOException {

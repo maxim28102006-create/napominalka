@@ -49,25 +49,28 @@ public final class TaskController {
             System.out.println("Введите непустое название без табуляции.");
             return;
         }
-        System.out.print("Расписание: 1 — нет, 2 — дата, 3 — день недели, 4 — число месяца: ");
+        System.out.print("Расписание: 1 — без даты, 2 — дата, 3 — день недели, 4 — число месяца, 5 — ежедневно: ");
         String kind = scanner.nextLine().trim();
         String schedule;
         try {
             schedule = switch (kind) {
                 case "1" -> "";
+                case "5" -> "A:" + LocalDate.now();
                 case "2" -> {
                     System.out.print("Дата (ГГГГ-ММ-ДД): ");
                     yield "D:" + LocalDate.parse(scanner.nextLine().trim());
                 }
                 case "3" -> {
                     System.out.print("День недели (1=понедельник, 7=воскресенье): ");
-                    yield "W:" + DayOfWeek.of(Integer.parseInt(scanner.nextLine().trim())).getValue();
+                    DayOfWeek weekday = DayOfWeek.of(Integer.parseInt(scanner.nextLine().trim()));
+                    yield "W:" + LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday));
                 }
                 case "4" -> {
                     System.out.print("Число месяца (1–31): ");
                     int day = Integer.parseInt(scanner.nextLine().trim());
                     if (day < 1 || day > 31) throw new IllegalArgumentException();
-                    yield "M:" + day;
+                    yield "M:" + Task.nextEvent("M:" + day + ":00:00",
+                            LocalDate.now().atStartOfDay().minusNanos(1)).toLocalDate();
                 }
                 default -> throw new IllegalArgumentException();
             };

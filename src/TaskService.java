@@ -32,4 +32,8 @@ public final class TaskService {
     public void delete(Task task) throws SQLException {
         repository.delete(task.id());
     }
+
+    public boolean claimReminder(Task task, LocalDate date) throws SQLException {
+        return repository.claimReminder(task.id(), date);
+    }
 }

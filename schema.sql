@@ -5,6 +5,7 @@ CREATE TABLE users (
 );
 
 CREATE TABLE tasks (
+    last_reminder date,
     task_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id bigint NOT NULL REFERENCES users(user_id),
     note text NOT NULL CHECK (btrim(note) <> ''),
@@ -22,4 +23,14 @@ CREATE TABLE task_completions (
 GRANT SELECT, INSERT, DELETE ON task_completions TO napominalka_app;
 GRANT SELECT, INSERT, UPDATE(imported) ON users TO napominalka_app;
 GRANT SELECT, INSERT, UPDATE(completed), DELETE ON tasks TO napominalka_app;
+GRANT UPDATE(last_reminder) ON tasks TO napominalka_app;
 GRANT USAGE ON SCHEMA public TO napominalka_app;
+
+CREATE TABLE IF NOT EXISTS undated_reminders (
+    task_id bigint REFERENCES tasks(task_id) ON DELETE CASCADE,
+    sent_on date NOT NULL,
+    PRIMARY KEY (task_id, sent_on)
+);
+GRANT SELECT, INSERT ON undated_reminders TO napominalka_app;
+INSERT INTO undated_reminders SELECT task_id, last_reminder FROM tasks
+WHERE schedule='' AND last_reminder IS NOT NULL ON CONFLICT DO NOTHING;

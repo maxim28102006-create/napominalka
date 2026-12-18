@@ -86,8 +86,8 @@ public final class TaskRepository {
 
     public List<Task> findAll() throws SQLException {
         List<Task> loaded = new ArrayList<>();
-        String sql = "SELECT t.task_id,note,completed,schedule,occurrence_date FROM tasks t "
-                + "LEFT JOIN task_completions USING(task_id) WHERE user_id=? ORDER BY t.task_id";
+        String sql = "SELECT t.task_id,note,completed,schedule,occurrence_date,sent_on FROM tasks t "
+                + "LEFT JOIN task_completions USING(task_id) LEFT JOIN undated_reminders USING(task_id) WHERE user_id=? ORDER BY t.task_id";
         try (Connection db = database.connect(); var stmt = db.prepareStatement(sql)) {
             stmt.setLong(1, user.id());
             try (var rows = stmt.executeQuery()) {
@@ -100,6 +100,8 @@ public final class TaskRepository {
                     }
                     LocalDate date = rows.getObject(5, LocalDate.class);
                     if (date != null) current.dates().add(date);
+                    LocalDate sent = rows.getObject(6, LocalDate.class);
+                    if (sent != null) current.reminderDates().add(sent);
                 }
             }
         }
@@ -115,6 +117,20 @@ public final class TaskRepository {
 
     public void toggle(long id) throws SQLException {
         execute("UPDATE tasks SET completed = NOT completed WHERE task_id=? AND user_id=?", id);
+    }
+
+    public boolean claimReminder(long id, LocalDate today) throws SQLException {
+        String sql = "WITH claimed AS (UPDATE tasks SET last_reminder=? WHERE task_id=? AND user_id=? "
+                + "AND NOT completed AND schedule='' AND (last_reminder IS NULL OR last_reminder<=?) "
+                + "RETURNING task_id, last_reminder) INSERT INTO undated_reminders(task_id, sent_on) "
+                + "SELECT task_id, last_reminder FROM claimed ON CONFLICT DO NOTHING";
+        try (Connection db = database.connect(); var stmt = db.prepareStatement(sql)) {
+            stmt.setObject(1, today);
+            stmt.setLong(2, id);
+            stmt.setLong(3, user.id());
+            stmt.setObject(4, today.minusDays(9));
+            return stmt.executeUpdate() == 1;
+        }
     }
 
     public void delete(long id) throws SQLException {
