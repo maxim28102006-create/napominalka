@@ -12,7 +12,9 @@ public final class TaskController {
     }
 
     public void run() {
-        Scanner scanner = new Scanner(System.in);
+        Scanner scanner = System.console() == null
+                ? new Scanner(System.in, java.nio.charset.StandardCharsets.UTF_8)
+                : new Scanner(System.console().reader());
         while (true) {
             System.out.println("\n1. Показать задачи  2. Добавить  3. Изменить статус  4. Удалить  0. Выход");
             if (!scanner.hasNextLine()) return;

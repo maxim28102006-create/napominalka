@@ -46,7 +46,7 @@ public final class ReminderService {
                         notifyUser("Напоминание о задаче", task.title() + " в " + event.toLocalTime());
                     }
                 }
-                Files.writeString(CHECK_FILE, now.toString(), StandardCharsets.UTF_8);
+                saveLastCheck(now);
                 previousCheck = now;
             } catch (SQLException | IOException e) {
                 System.err.println("Ошибка проверки задач: " + e.getMessage());
@@ -60,10 +60,22 @@ public final class ReminderService {
         }
     }
 
+    private static void saveLastCheck(LocalDateTime now) throws IOException {
+        Path temp = Files.createTempFile(Path.of("."), "last-check-", ".tmp");
+        try {
+            Files.writeString(temp, now.toString(), StandardCharsets.UTF_8);
+            Files.move(temp, CHECK_FILE, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
     private static LocalDateTime readLastCheck() {
         try {
             if (Files.exists(CHECK_FILE)) {
-                return LocalDateTime.parse(Files.readString(CHECK_FILE, StandardCharsets.UTF_8).trim());
+                String saved = Files.readString(CHECK_FILE, StandardCharsets.UTF_8).trim();
+                if (!saved.isEmpty()) return LocalDateTime.parse(saved);
             }
         } catch (IOException | DateTimeParseException e) {
             System.err.println("Не удалось прочитать время последней проверки: " + e.getMessage());
