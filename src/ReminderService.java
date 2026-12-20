@@ -45,12 +45,12 @@ public final class ReminderService {
                     }
                     LocalDateTime missed = Task.nextEvent(task.schedule(), previousCheck);
                     while (missed.isAfter(previousCheck) && !missed.isAfter(now)) {
-                        if (!task.dates().contains(missed.toLocalDate())) notifyUser("Пропущенная задача", task.title() + " — " + missed);
+                        if (!task.recurring() || !task.dates().contains(missed.toLocalDate())) notifyUser("Пропущенная задача", task.title() + " — " + missed);
                         if (task.schedule().startsWith("D:")) break;
                         missed = Task.nextEvent(task.schedule(), missed.plusSeconds(1));
                     }
                     LocalDateTime event = Task.nextEvent(task.schedule(), now);
-                    if (task.dates().contains(event.toLocalDate())) continue;
+                    if (task.recurring() && task.dates().contains(event.toLocalDate())) continue;
                     String key = task.id() + ":" + event;
                     if (!now.isBefore(event.minusMinutes(90)) && now.isBefore(event) && reminded.add(key)) {
                         notifyUser("Напоминание о задаче", task.title() + " в " + event.toLocalTime());

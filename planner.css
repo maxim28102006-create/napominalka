@@ -135,6 +135,15 @@
 .card .muted, .card .glyph, .remove { -fx-text-fill: -secondary; }
 .clock { -fx-font-family: "Segoe UI Symbol"; -fx-font-size: 15px; -fx-text-fill: -secondary; }
 .remove { -fx-padding: 9; }
+.edit {
+    -fx-font-family: "Segoe MDL2 Assets";
+    -fx-font-size: 16px;
+    -fx-padding: 9;
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-text-fill: -secondary;
+}
+.card .edit:hover { -fx-background-color: -hover; -fx-text-fill: -accent-ink; }
 .remove:hover { -fx-text-fill: #eb4564; }
 .badge { -fx-padding: 5 10; -fx-background-radius: 20; -fx-font-size: 12px; -fx-font-weight: bold; }
 .badge.daily { -fx-background-color: #dfedff; -fx-text-fill: #074dc9; }

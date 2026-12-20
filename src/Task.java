@@ -8,6 +8,10 @@ public record Task(long id, String title, boolean done, String schedule, Set<Loc
     }
 
     boolean recurring() {
+        return isRecurring(schedule);
+    }
+
+    static boolean isRecurring(String schedule) {
         return schedule.startsWith("W:") || schedule.startsWith("M:") || schedule.startsWith("A:");
     }
 

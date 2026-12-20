@@ -17,6 +17,10 @@ public final class TaskService {
         repository.add(title, schedule);
     }
 
+    public void edit(Task original, String title, String schedule) throws SQLException {
+        repository.edit(original, title, schedule);
+    }
+
     public void toggle(Task task) throws SQLException {
         toggle(task, task.recurring() ? task.occurrence() : null);
     }

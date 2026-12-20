@@ -22,7 +22,7 @@ CREATE TABLE task_completions (
 );
 GRANT SELECT, INSERT, DELETE ON task_completions TO napominalka_app;
 GRANT SELECT, INSERT, UPDATE(imported) ON users TO napominalka_app;
-GRANT SELECT, INSERT, UPDATE(completed), DELETE ON tasks TO napominalka_app;
+GRANT SELECT, INSERT, UPDATE(completed, note, schedule), DELETE ON tasks TO napominalka_app;
 GRANT UPDATE(last_reminder) ON tasks TO napominalka_app;
 GRANT USAGE ON SCHEMA public TO napominalka_app;
 

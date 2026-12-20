@@ -115,6 +115,24 @@ public final class TaskRepository {
         }
     }
 
+    public void edit(Task original, String title, String schedule) throws SQLException {
+        String sql = "UPDATE tasks SET note=?, schedule=?, "
+                + "completed=CASE WHEN ? THEN false ELSE completed END "
+                + "WHERE task_id=? AND user_id=? AND note=? AND schedule=?";
+        try (Connection db = database.connect(); var stmt = db.prepareStatement(sql)) {
+            stmt.setString(1, title);
+            stmt.setString(2, schedule);
+            stmt.setBoolean(3, Task.isRecurring(schedule));
+            stmt.setLong(4, original.id());
+            stmt.setLong(5, user.id());
+            stmt.setString(6, original.title());
+            stmt.setString(7, original.schedule());
+            if (stmt.executeUpdate() != 1) {
+                throw new SQLException("Задача уже изменена или удалена. Обновите список.");
+            }
+        }
+    }
+
     public void toggle(long id) throws SQLException {
         execute("UPDATE tasks SET completed = NOT completed WHERE task_id=? AND user_id=?", id);
     }

@@ -126,7 +126,7 @@ public class Planner extends Application {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        Button add = button("Новая задача", "primary", this::create);
+        Button add = button("Новая задача", "primary", () -> taskForm(null));
         add.setGraphic(label("\uE710", "glyph"));
         progress.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(progress, Priority.ALWAYS);
@@ -195,7 +195,7 @@ public class Planner extends Application {
             });
             if (date.equals(LocalDate.now())) day.getStyleClass().add("today");
             List<String> colors = tasks.stream().filter(t -> t.occursOn(date))
-                    .map(t -> t.schedule().isEmpty() ? "undated" : marker(t, t.done() || t.dates().contains(date)))
+                    .map(t -> t.schedule().isEmpty() ? "undated" : marker(t, t.recurring() ? t.dates().contains(date) : t.done()))
                     .distinct().sorted().toList();
             if (!colors.isEmpty()) {
                 day.getStyleClass().add("scheduled");
@@ -313,18 +313,22 @@ public class Planner extends Application {
         remove.setTooltip(new Tooltip("Удалить задачу"));
         Region stripe = new Region();
         stripe.getStyleClass().addAll("stripe", marker(task, checked));
-        HBox card = line(12, stripe, box, details, badge, remove);
+        Button edit = button("\uE70F", "edit", () -> taskForm(task));
+        edit.setAccessibleText("Редактировать " + task.title());
+        edit.setTooltip(new Tooltip("Редактировать задачу"));
+        HBox card = line(12, stripe, box, details, badge, line(2, edit, remove));
         card.getStyleClass().add("card");
         return card;
     }
 
-    private void create() {
+    private void taskForm(Task original) {
+        boolean editing = original != null;
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.initOwner(window);
-        dialog.setTitle("Новая задача");
+        dialog.setTitle(editing ? "Редактирование задачи" : "Новая задача");
         DialogPane pane = dialog.getDialogPane();
         styleDialog(pane);
-        TextField name = new TextField();
+        TextField name = new TextField(editing ? original.title() : "");
         name.setPromptText("Например, йога");
         ComboBox<String> repeat = new ComboBox<>();
         repeat.getItems().addAll("Без даты", "Один раз", "Каждую неделю", "Каждый месяц", "Ежедневно");
@@ -350,23 +354,44 @@ public class Planner extends Application {
         };
         repeat.setOnAction(e -> describe.run());
         date.setOnAction(e -> describe.run());
-        repeat.getSelectionModel().select(selected == null ? 0 : 1);
+        int initialMode = selected == null ? 0 : 1;
+        if (editing) {
+            initialMode = 0;
+            if (!original.schedule().isEmpty()) {
+                String[] parts = original.schedule().split(":", 3);
+                initialMode = List.of("", "D", "W", "M", "A").indexOf(parts[0]);
+                date.setValue(parts[1].contains("-") ? LocalDate.parse(parts[1]) : original.occurrence());
+                time.setText(parts[2]);
+            }
+        }
+        repeat.getSelectionModel().select(initialMode);
+        String initialSchedule = schedule(initialMode, date.getValue(), time.getText());
         describe.run();
         Label warning = label("", "warning");
         VBox form = new VBox(10, label("Название", "task"), name, label("Расписание", "task"), repeat, timing, hint, warning);
         form.setPrefSize(365, 305);
+        if (editing && original.recurring()) {
+            form.getChildren().add(0, label("Изменения применятся ко всей серии", "muted"));
+            form.setPrefHeight(345);
+        }
         pane.setContent(form);
-        ButtonType save = new ButtonType("Добавить", ButtonBar.ButtonData.OK_DONE);
+        ButtonType save = new ButtonType(editing ? "Сохранить" : "Добавить", ButtonBar.ButtonData.OK_DONE);
         pane.getButtonTypes().addAll(save, ButtonType.CANCEL);
         ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Отмена");
         pane.lookupButton(save).addEventFilter(javafx.event.ActionEvent.ACTION, e -> {
             try {
                 if (name.getText().isBlank()) throw new IllegalArgumentException();
                 String schedule = schedule(repeat.getSelectionModel().getSelectedIndex(), date.getValue(), time.getText());
-                filter = 0;
-                selected = null;
-                search.clear();
-                update(() -> service.add(name.getText().strip(), schedule));
+                String title = name.getText().strip();
+                if (editing) {
+                    String revised = schedule.equals(initialSchedule) ? original.schedule() : schedule;
+                    update(() -> service.edit(original, title, revised));
+                } else {
+                    filter = 0;
+                    selected = null;
+                    search.clear();
+                    update(() -> service.add(title, schedule));
+                }
             } catch (DateTimeException | IllegalArgumentException ex) {
                 warning.setText("Проверь название, дату и время (ЧЧ:ММ)");
                 e.consume();
