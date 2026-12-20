@@ -183,6 +183,7 @@ public class Planner extends Application {
                     .map(t -> t.schedule().isEmpty() ? "undated" : marker(t, t.done() || t.dates().contains(date)))
                     .distinct().sorted().toList();
             if (!colors.isEmpty()) {
+                day.getStyleClass().add("scheduled");
                 day.setGraphic(dayCircle(i, colors));
                 day.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
                 day.setAccessibleText(date.format(dateFormat));
@@ -196,6 +197,8 @@ public class Planner extends Application {
         StackPane circle = new StackPane();
         circle.setMinSize(28, 28);
         circle.setPrefSize(28, 28);
+        circle.setMaxSize(28, 28);
+        circle.setSnapToPixel(false);
         double angle = 360.0 / colors.size();
         for (int i = 0; i < colors.size(); i++) {
             var sector = new javafx.scene.shape.Arc(14, 14, 14, 14, 90 + i * angle, angle);
@@ -204,7 +207,10 @@ public class Planner extends Application {
             sector.getStyleClass().add(colors.get(i));
             circle.getChildren().add(sector);
         }
-        circle.getChildren().add(label(String.valueOf(number), "day-number"));
+        var digits = new javafx.scene.text.Text(String.valueOf(number));
+        digits.setBoundsType(javafx.scene.text.TextBoundsType.VISUAL);
+        digits.getStyleClass().add("day-number");
+        circle.getChildren().add(digits);
         circle.setMouseTransparent(true);
         return circle;
     }

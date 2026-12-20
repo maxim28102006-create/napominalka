@@ -19,7 +19,7 @@
 }
 .text-field:focused { -fx-border-color: #948aff; }
 .nav:hover, .day:hover, .soft:hover, .arrow:hover { -fx-background-color: #2a3043; }
-.nav.active, .today, .day.active, .toggle-button.nav:selected, .theme, .theme:selected {
+.nav.active, .toggle-button.nav:selected, .theme, .theme:selected {
     -fx-background-color: #363257;
     -fx-text-fill: #c7c0ff;
 }
@@ -31,4 +31,8 @@
 .check-box .box { -fx-background-color: #68728f, #212636; }
 .check-box:selected .box { -fx-background-color: #13945d; }
 .warning, .remove:hover { -fx-text-fill: #ff91a5; }
-.day-number { -fx-text-fill: white; }
+.day.today, .day.active, .day.scheduled:hover {
+    -fx-background-color: transparent;
+    -fx-border-color: #b1a6ff;
+    -fx-text-fill: #c7c0ff;
+}

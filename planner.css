@@ -36,7 +36,14 @@
     -fx-alignment: center;
     -fx-font-size: 13px;
 }
-.day-number { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.65), 3, 0.35, 0, 1); }
+.day { -fx-background-radius: 50%; -fx-border-radius: 50%; -fx-background-insets: 0; }
+.day.scheduled { -fx-background-color: transparent; }
+.day.today, .day.active, .day.scheduled:hover {
+    -fx-border-color: #7165dc;
+    -fx-border-width: 1;
+    -fx-background-color: transparent;
+}
+.day-number { -fx-fill: white; -fx-font-weight: bold; -fx-font-size: 13px; }
 .stripe { -fx-min-width: 4; -fx-pref-width: 4; -fx-max-width: 4; -fx-background-radius: 3; }
 .daily { -fx-background-color: #2479ed; -fx-fill: #2479ed; }
 .weekly { -fx-background-color: #ea920b; -fx-fill: #ea920b; }
@@ -44,7 +51,7 @@
 .once { -fx-background-color: #d345ab; -fx-fill: #d345ab; }
 .undated { -fx-background-color: #8794ae; -fx-fill: #8794ae; }
 .completed { -fx-background-color: #13945d; -fx-fill: #13945d; }
-.day.active { -fx-background-color: #e5e5ff; -fx-text-fill: #3734ad; -fx-font-weight: bold; }
+.day.active { -fx-text-fill: #3734ad; -fx-font-weight: bold; }
 .muted, .weekday, .done, .remove, .empty { -fx-text-fill: #69728a; }
 .muted, .remove { -fx-font-size: 13px; }
 .soft { -fx-text-fill: #504cc4; }
