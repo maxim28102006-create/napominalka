@@ -104,6 +104,20 @@ public final class TaskRepository {
                     if (sent != null) current.reminderDates().add(sent);
                 }
             }
+            var byId = new java.util.HashMap<Long, Task>();
+            for (Task task : loaded) byId.put(task.id(), task);
+            try (var query = db.prepareStatement("SELECT task_id, original_day, event_time, title "
+                    + "FROM task_edits JOIN tasks USING(task_id) WHERE user_id=?")) {
+                query.setLong(1, user.id());
+                try (var rows = query.executeQuery()) {
+                    while (rows.next()) {
+                        Task task = byId.get(rows.getLong(1));
+                        LocalDate day = rows.getObject(2, LocalDate.class);
+                        if (task != null && task.recurring())
+                            task.edits().put(day, new Task.Event(day, rows.getObject(3, LocalDateTime.class), rows.getString(4)));
+                    }
+                }
+            }
         }
         return loaded;
     }
@@ -115,10 +129,28 @@ public final class TaskRepository {
         }
     }
 
+    public void editOne(Task task, Task.Event event) throws SQLException {
+        String sql = "INSERT INTO task_edits(task_id,original_day,event_time,title) "
+                + "SELECT task_id,?,?,? FROM tasks WHERE task_id=? AND user_id=? AND note=? AND schedule=? "
+                + "ON CONFLICT(task_id,original_day) DO UPDATE SET event_time=excluded.event_time,title=excluded.title";
+        try (Connection db = database.connect(); var stmt = db.prepareStatement(sql)) {
+            stmt.setObject(1, event.original());
+            stmt.setObject(2, event.time());
+            stmt.setString(3, event.title());
+            stmt.setLong(4, task.id());
+            stmt.setLong(5, user.id());
+            stmt.setString(6, task.title());
+            stmt.setString(7, task.schedule());
+            if (stmt.executeUpdate() != 1) throw new SQLException("Обновите список задач.");
+        }
+    }
+
     public void edit(Task original, String title, String schedule) throws SQLException {
-        String sql = "UPDATE tasks SET note=?, schedule=?, "
+        String sql = "WITH changed AS (UPDATE tasks SET note=?, schedule=?, "
                 + "completed=CASE WHEN ? THEN false ELSE completed END "
-                + "WHERE task_id=? AND user_id=? AND note=? AND schedule=?";
+                + "WHERE task_id=? AND user_id=? AND note=? AND schedule=? RETURNING task_id), "
+                + "cleared AS (DELETE FROM task_edits WHERE task_id IN (SELECT task_id FROM changed)) "
+                + "SELECT task_id FROM changed";
         try (Connection db = database.connect(); var stmt = db.prepareStatement(sql)) {
             stmt.setString(1, title);
             stmt.setString(2, schedule);
@@ -127,7 +159,7 @@ public final class TaskRepository {
             stmt.setLong(5, user.id());
             stmt.setString(6, original.title());
             stmt.setString(7, original.schedule());
-            if (stmt.executeUpdate() != 1) {
+            if (!stmt.executeQuery().next()) {
                 throw new SQLException("Задача уже изменена или удалена. Обновите список.");
             }
         }

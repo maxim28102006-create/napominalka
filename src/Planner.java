@@ -126,7 +126,7 @@ public class Planner extends Application {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        Button add = button("Новая задача", "primary", () -> taskForm(null));
+        Button add = button("Новая задача", "primary", () -> taskForm(null, null));
         add.setGraphic(label("\uE710", "glyph"));
         progress.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(progress, Priority.ALWAYS);
@@ -194,8 +194,8 @@ public class Planner extends Application {
                 render();
             });
             if (date.equals(LocalDate.now())) day.getStyleClass().add("today");
-            List<String> colors = tasks.stream().filter(t -> t.occursOn(date))
-                    .map(t -> t.schedule().isEmpty() ? "undated" : marker(t, t.recurring() ? t.dates().contains(date) : t.done()))
+            List<String> colors = tasks.stream().flatMap(t -> t.keysOn(date).stream()
+                    .map(key -> t.schedule().isEmpty() ? "undated" : marker(t, t.recurring() ? t.dates().contains(key) : t.done())))
                     .distinct().sorted().toList();
             if (!colors.isEmpty()) {
                 day.getStyleClass().add("scheduled");
@@ -251,15 +251,17 @@ public class Planner extends Application {
         rows.getChildren().clear();
         int done = 0;
         for (Task task : tasks) {
-            if (selected != null && !task.occursOn(selected)) continue;
             if (filter == 2 && !task.schedule().isEmpty()) continue;
-            if (!task.title().toLowerCase(ru).contains(search.getText().strip().toLowerCase(ru))) continue;
-            LocalDate date = selected;
-            if (task.recurring() && date == null) date = task.occurrence();
-            boolean checked = task.recurring() ? task.dates().contains(date) : task.done();
-            if (filter == 3 && !checked) continue;
-            if (checked) done++;
-            rows.getChildren().add(card(task, date, checked));
+            List<LocalDate> keys = selected != null ? task.keysOn(selected)
+                    : List.of(task.recurring() ? task.occurrence() : LocalDate.now());
+            for (LocalDate date : keys) {
+                String title = task.recurring() ? task.event(date).title() : task.title();
+                if (!title.toLowerCase(ru).contains(search.getText().strip().toLowerCase(ru))) continue;
+                boolean checked = task.recurring() ? task.dates().contains(date) : task.done();
+                if (filter == 3 && !checked) continue;
+                if (checked) done++;
+                rows.getChildren().add(card(task, date, checked, title));
+            }
         }
         int count = rows.getChildren().size();
         status.setText("Выполнено " + done + " из " + count);
@@ -267,10 +269,10 @@ public class Planner extends Application {
         if (count == 0) rows.getChildren().add(label("Здесь пока нет задач", "empty"));
     }
 
-    private HBox card(Task task, LocalDate date, boolean checked) {
+    private HBox card(Task task, LocalDate date, boolean checked, String displayTitle) {
         CheckBox box = new CheckBox();
         box.setSelected(checked);
-        box.setAccessibleText(task.title());
+        box.setAccessibleText(displayTitle);
         box.setDisable(pending.contains(task.id()));
         box.setOnAction(e -> {
             pending.add(task.id());
@@ -287,13 +289,14 @@ public class Planner extends Application {
                 case "M" -> "Ежемесячно";
                 default -> "Разовая";
             };
-            LocalDate event = task.recurring() ? date : LocalDate.parse(parts[1]);
+            LocalDate event = task.recurring() ? task.event(date).time().toLocalDate() : LocalDate.parse(parts[1]);
+            if (task.recurring()) parts[2] = task.event(date).time().toLocalTime().toString();
             info = event.format(dateFormat) + "   ·   " + parts[2];
         }
         Label badge = label(checked ? "Готово" : type, "badge");
         badge.getStyleClass().add(marker(task, checked));
         badge.setMinWidth(Region.USE_PREF_SIZE);
-        Label title = label(task.title(), checked ? "done" : "task");
+        Label title = label(displayTitle, checked ? "done" : "task");
         title.setWrapText(true);
         VBox details = new VBox(5, title, line(7, label("◷", "clock"), label(info, "muted")));
         details.setMinWidth(0);
@@ -313,15 +316,15 @@ public class Planner extends Application {
         remove.setTooltip(new Tooltip("Удалить задачу"));
         Region stripe = new Region();
         stripe.getStyleClass().addAll("stripe", marker(task, checked));
-        Button edit = button("\uE70F", "edit", () -> taskForm(task));
-        edit.setAccessibleText("Редактировать " + task.title());
+        Button edit = button("\uE70F", "edit", () -> taskForm(task, date));
+        edit.setAccessibleText("Редактировать " + displayTitle);
         edit.setTooltip(new Tooltip("Редактировать задачу"));
         HBox card = line(12, stripe, box, details, badge, line(2, edit, remove));
         card.getStyleClass().add("card");
         return card;
     }
 
-    private void taskForm(Task original) {
+    private void taskForm(Task original, LocalDate key) {
         boolean editing = original != null;
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.initOwner(window);
@@ -370,9 +373,36 @@ public class Planner extends Application {
         Label warning = label("", "warning");
         VBox form = new VBox(10, label("Название", "task"), name, label("Расписание", "task"), repeat, timing, hint, warning);
         form.setPrefSize(365, 305);
-        if (editing && original.recurring()) {
-            form.getChildren().add(0, label("Изменения применятся ко всей серии", "muted"));
-            form.setPrefHeight(345);
+        boolean recurring = editing && original.recurring();
+        CheckBox series = new CheckBox();
+        series.setGraphic(label("Изменить всю серию", "task"));
+        series.setAccessibleText("Изменить всю серию");
+        if (recurring) {
+            Task.Event item = original.event(key);
+            LocalDate start = date.getValue();
+            int mode = initialMode;
+            name.setText(item.title());
+            time.setText(item.time().toLocalTime().toString());
+            Label scope = label("", "muted");
+            scope.setWrapText(true);
+            VBox recurrence = new VBox(8, label("Расписание", "task"), repeat);
+            form.getChildren().setAll(series, scope, label("Название", "task"), name, recurrence, timing, hint, warning);
+            form.setPrefHeight(410);
+            Runnable switchScope = () -> {
+                boolean all = series.isSelected();
+                recurrence.setVisible(all);
+                recurrence.setManaged(all);
+                repeat.getSelectionModel().select(all ? mode : 1);
+                LocalDate singleDay = item.time().toLocalDate();
+                if (date.getValue().equals(all ? singleDay : start))
+                    date.setValue(all ? start : singleDay);
+                scope.setText(!all ? "Только за " + item.time().toLocalDate().format(dateFormat)
+                        : original.edits().isEmpty() ? "Изменятся все повторения"
+                        : "Все отдельные правки серии будут заменены");
+                describe.run();
+            };
+            series.setOnAction(e -> switchScope.run());
+            switchScope.run();
         }
         pane.setContent(form);
         ButtonType save = new ButtonType(editing ? "Сохранить" : "Добавить", ButtonBar.ButtonData.OK_DONE);
@@ -383,7 +413,10 @@ public class Planner extends Application {
                 if (name.getText().isBlank()) throw new IllegalArgumentException();
                 String schedule = schedule(repeat.getSelectionModel().getSelectedIndex(), date.getValue(), time.getText());
                 String title = name.getText().strip();
-                if (editing) {
+                if (recurring && !series.isSelected()) {
+                    LocalDateTime when = date.getValue().atTime(LocalTime.parse(time.getText().strip()));
+                    update(() -> service.editOne(original, new Task.Event(key, when, title)));
+                } else if (editing) {
                     String revised = schedule.equals(initialSchedule) ? original.schedule() : schedule;
                     update(() -> service.edit(original, title, revised));
                 } else {

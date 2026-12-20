@@ -17,6 +17,11 @@ public final class TaskService {
         repository.add(title, schedule);
     }
 
+    public void editOne(Task task, Task.Event event) throws SQLException {
+        if (!task.recurring()) throw new IllegalArgumentException();
+        repository.editOne(task, event);
+    }
+
     public void edit(Task original, String title, String schedule) throws SQLException {
         repository.edit(original, title, schedule);
     }

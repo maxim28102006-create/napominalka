@@ -34,3 +34,12 @@ CREATE TABLE IF NOT EXISTS undated_reminders (
 GRANT SELECT, INSERT ON undated_reminders TO napominalka_app;
 INSERT INTO undated_reminders SELECT task_id, last_reminder FROM tasks
 WHERE schedule='' AND last_reminder IS NOT NULL ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS task_edits (
+    task_id bigint REFERENCES tasks(task_id) ON DELETE CASCADE,
+    original_day date NOT NULL,
+    event_time timestamp NOT NULL,
+    title text NOT NULL,
+    PRIMARY KEY (task_id, original_day)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON task_edits TO napominalka_app;

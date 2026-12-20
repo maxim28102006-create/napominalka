@@ -1,10 +1,10 @@
 import java.time.*;
-import java.util.Set;
+import java.util.*;
 
 public record Task(long id, String title, boolean done, String schedule, Set<LocalDate> dates,
-                   Set<LocalDate> reminderDates) {
+                   Set<LocalDate> reminderDates, Map<LocalDate, Event> edits) {
     public Task(long id, String title, boolean done, String schedule, Set<LocalDate> dates) {
-        this(id, title, done, schedule, dates, new java.util.HashSet<>());
+        this(id, title, done, schedule, dates, new HashSet<>(), new HashMap<>());
     }
 
     boolean recurring() {
@@ -15,8 +15,43 @@ public record Task(long id, String title, boolean done, String schedule, Set<Loc
         return schedule.startsWith("W:") || schedule.startsWith("M:") || schedule.startsWith("A:");
     }
 
+    record Event(LocalDate original, LocalDateTime time, String title) {}
+
+    Event event(LocalDate original) {
+        Event edit = edits.get(original);
+        if (edit != null) return edit;
+        return new Event(original, nextEvent(schedule, original.atStartOfDay().minusNanos(1)), title);
+    }
+
+    List<Event> events(LocalDate from, LocalDate through) {
+        List<Event> result = new ArrayList<>();
+        if (schedule.isEmpty()) return result;
+        LocalDateTime next = nextEvent(schedule, from.atStartOfDay().minusNanos(1));
+        while (!next.toLocalDate().isAfter(through)) {
+            LocalDate day = next.toLocalDate();
+            if (!day.isBefore(from) && !edits.containsKey(day))
+                result.add(new Event(day, next, title));
+            if (!recurring()) break;
+            next = nextEvent(schedule, next);
+        }
+        for (Event edit : edits.values()) {
+            LocalDate day = edit.time().toLocalDate();
+            if (!day.isBefore(from) && !day.isAfter(through)) result.add(edit);
+        }
+        result.sort(Comparator.comparing(Event::time).thenComparing(Event::original));
+        return result;
+    }
+
     LocalDate occurrence() {
-        return nextEvent(schedule, LocalDate.now().atStartOfDay().minusNanos(1)).toLocalDate();
+        LocalDate today = LocalDate.now();
+        LocalDateTime next = nextEvent(schedule, today.atStartOfDay().minusNanos(1));
+        while (edits.containsKey(next.toLocalDate())) next = nextEvent(schedule, next);
+        return events(today, next.toLocalDate()).get(0).original();
+    }
+
+    List<LocalDate> keysOn(LocalDate day) {
+        if (schedule.isEmpty()) return reminderDates.contains(day) ? List.of(day) : List.of();
+        return events(day, day).stream().map(Event::original).toList();
     }
 
     boolean checked() {
@@ -54,7 +89,6 @@ public record Task(long id, String title, boolean done, String schedule, Set<Loc
     }
 
     boolean occursOn(LocalDate date) {
-        if (schedule.isEmpty()) return reminderDates.contains(date);
-        return nextEvent(schedule, date.atStartOfDay().minusNanos(1)).toLocalDate().equals(date);
+        return !keysOn(date).isEmpty();
     }
 }
