@@ -15,7 +15,11 @@ public record Task(long id, String title, boolean done, String schedule, Set<Loc
         return schedule.startsWith("W:") || schedule.startsWith("M:") || schedule.startsWith("A:");
     }
 
-    record Event(LocalDate original, LocalDateTime time, String title) {}
+    record Event(LocalDate original, LocalDateTime time, String title, boolean cancelled) {
+        Event(LocalDate original, LocalDateTime time, String title) {
+            this(original, time, title, false);
+        }
+    }
 
     Event event(LocalDate original) {
         Event edit = edits.get(original);
@@ -35,6 +39,7 @@ public record Task(long id, String title, boolean done, String schedule, Set<Loc
             next = nextEvent(schedule, next);
         }
         for (Event edit : edits.values()) {
+            if (edit.cancelled()) continue;
             LocalDate day = edit.time().toLocalDate();
             if (!day.isBefore(from) && !day.isAfter(through)) result.add(edit);
         }

@@ -43,3 +43,4 @@ CREATE TABLE IF NOT EXISTS task_edits (
     PRIMARY KEY (task_id, original_day)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON task_edits TO napominalka_app;
+ALTER TABLE task_edits ADD COLUMN IF NOT EXISTS cancelled boolean NOT NULL DEFAULT false;

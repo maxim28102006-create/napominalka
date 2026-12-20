@@ -302,17 +302,40 @@ public class Planner extends Application {
         details.setMinWidth(0);
         HBox.setHgrow(details, Priority.ALWAYS);
         Button remove = button("\uE74D", "remove", () -> {
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                    task.recurring() ? "Будут удалены все повторения и история выполнения." : task.title(),
-                    ButtonType.YES, ButtonType.NO);
+            ButtonType delete = new ButtonType("Удалить", ButtonBar.ButtonData.OK_DONE);
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, displayTitle, delete, ButtonType.CANCEL);
             confirm.initOwner(window);
-            styleDialog(confirm.getDialogPane());
+            DialogPane pane = confirm.getDialogPane();
+            styleDialog(pane);
             confirm.setTitle("Удаление задачи");
             confirm.setHeaderText("Удалить задачу?");
-            if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES)
-                update(() -> service.delete(task));
+            ((Button) pane.lookupButton(ButtonType.CANCEL)).setText("Отмена");
+            CheckBox series = new CheckBox();
+            if (task.recurring()) {
+                Task.Event item = task.event(date);
+                String single = "Только " + item.time().toLocalDate().format(dateFormat) + " в " + item.time().toLocalTime();
+                Label scope = label(single, "muted");
+                scope.setWrapText(true);
+                series.setGraphic(label("Удалить всю серию", "task"));
+                series.setAccessibleText("Удалить всю серию");
+                Button action = (Button) pane.lookupButton(delete);
+                action.setText("Удалить повтор");
+                series.setOnAction(event -> {
+                    boolean all = series.isSelected();
+                    confirm.setHeaderText(all ? "Удалить всю серию?" : "Удалить один повтор?");
+                    scope.setText(all ? "Удалятся все повторы и история выполнения." : single);
+                    action.setText(all ? "Удалить серию" : "Удалить повтор");
+                });
+                confirm.setHeaderText("Удалить один повтор?");
+                Label name = label(displayTitle, "task");
+                name.setWrapText(true);
+                pane.setContent(new VBox(12, name, scope, series));
+            }
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != delete) return;
+            if (task.recurring() && !series.isSelected()) update(() -> service.deleteOne(task, date));
+            else update(() -> service.delete(task));
         });
-        remove.setAccessibleText("Удалить " + task.title());
+        remove.setAccessibleText("Удалить " + displayTitle);
         remove.setTooltip(new Tooltip("Удалить задачу"));
         Region stripe = new Region();
         stripe.getStyleClass().addAll("stripe", marker(task, checked));
@@ -397,7 +420,7 @@ public class Planner extends Application {
                 if (date.getValue().equals(all ? singleDay : start))
                     date.setValue(all ? start : singleDay);
                 scope.setText(!all ? "Только за " + item.time().toLocalDate().format(dateFormat)
-                        : original.edits().isEmpty() ? "Изменятся все повторения"
+                        : original.edits().values().stream().allMatch(Task.Event::cancelled) ? "Изменятся все повторения"
                         : "Все отдельные правки серии будут заменены");
                 describe.run();
             };

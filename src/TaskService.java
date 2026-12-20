@@ -38,6 +38,11 @@ public final class TaskService {
         }
     }
 
+    public void deleteOne(Task task, LocalDate day) throws SQLException {
+        if (!task.recurring()) throw new IllegalArgumentException();
+        repository.deleteOne(task, day);
+    }
+
     public void delete(Task task) throws SQLException {
         repository.delete(task.id());
     }
