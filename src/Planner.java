@@ -40,7 +40,8 @@ public class Planner extends Application {
     private final VBox rows = new VBox(10);
     private final VBox sidebar = new VBox(6);
     private final Label heading = label("", "heading");
-    private final Label status = label("", "muted");
+    private final Label status = label("", "summary");
+    private final ProgressBar progress = new ProgressBar(0);
     private final GridPane calendar = new GridPane();
     private final Label monthName = label("", "month");
     private final TextField search = new TextField();
@@ -96,6 +97,7 @@ public class Planner extends Application {
         theme.setSelected(settings.getBoolean("dark", true));
         sidebar.getChildren().add(line(6, label("✓", "logo"), label("Напоминалка", "brand"), spacer(), theme));
         sidebar.getChildren().add(new Region());
+        String[] icons = {"\uE8FD", "\uE787", "\uE8B7", "\uE930"};
         for (int i = 0; i < filters.length; i++) {
             int index = i;
             navigation[i] = button(filters[i], "nav", () -> {
@@ -104,14 +106,16 @@ public class Planner extends Application {
                 if (selected != null) month = YearMonth.from(selected);
                 render();
             });
+            navigation[i].setGraphic(label(icons[i], "glyph"));
             navigation[i].setMaxWidth(Double.MAX_VALUE);
             sidebar.getChildren().add(navigation[i]);
         }
-        sidebar.setPrefWidth(264);
+        sidebar.setPrefWidth(272);
         VBox calendarPanel = new VBox(6, line(3, monthName, spacer(),
                 button("‹", "arrow", () -> shift(-1)), button("›", "arrow", () -> shift(1))), calendar);
         ToggleButton calendarButton = new ToggleButton("Календарь");
         calendarButton.getStyleClass().add("nav");
+        calendarButton.setGraphic(label("\uE8D1", "glyph"));
         calendarButton.setMaxWidth(Double.MAX_VALUE);
         calendarPanel.visibleProperty().bind(calendarButton.selectedProperty());
         calendarPanel.managedProperty().bind(calendarButton.selectedProperty());
@@ -122,12 +126,23 @@ public class Planner extends Application {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        VBox main = new VBox(18, line(10, heading, spacer(), button("+  Новая задача", "primary", this::create)),
-                line(10, search, spacer(), button("Обновить", "soft", () -> update(() -> {}))), status, scroll);
+        Button add = button("Новая задача", "primary", this::create);
+        add.setGraphic(label("\uE710", "glyph"));
+        progress.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(progress, Priority.ALWAYS);
+        VBox header = new VBox(15, line(10, heading, spacer(), add), line(18, status, progress));
+        header.getStyleClass().add("hero");
+        HBox.setHgrow(search, Priority.ALWAYS);
+        HBox field = line(8, label("\uE721", "glyph"), search);
+        field.getStyleClass().add("search");
+        HBox.setHgrow(field, Priority.ALWAYS);
+        Button refresh = button("Обновить", "soft", () -> update(() -> {}));
+        refresh.setGraphic(label("\uE72C", "glyph"));
+        VBox main = new VBox(18, header, line(12, field, refresh), scroll);
         main.getStyleClass().add("main");
         root = new BorderPane(main);
         root.setLeft(sidebar);
-        Scene scene = new Scene(root, 980, 650);
+        Scene scene = new Scene(root, 1020, 680);
         applyTheme(scene);
         theme.setOnAction(e -> {
             applyTheme(scene);
@@ -135,7 +150,7 @@ public class Planner extends Application {
         });
         stage.setScene(scene);
         stage.setTitle("Напоминалка");
-        stage.setMinWidth(850);
+        stage.setMinWidth(910);
         stage.setMinHeight(610);
         stage.show();
         update(() -> {});
@@ -247,7 +262,8 @@ public class Planner extends Application {
             rows.getChildren().add(card(task, date, checked));
         }
         int count = rows.getChildren().size();
-        status.setText("Всего: " + count + "     •     Выполнено: " + done);
+        status.setText("Выполнено " + done + " из " + count);
+        progress.setProgress(count == 0 ? 0 : (double) done / count);
         if (count == 0) rows.getChildren().add(label("Здесь пока нет задач", "empty"));
     }
 
@@ -261,23 +277,28 @@ public class Planner extends Application {
             box.setDisable(true);
             update(() -> service.toggle(task, date), () -> pending.remove(task.id()));
         });
-        String info = "Без даты · 2–3 напоминания в месяц";
+        String info = "2–3 напоминания в месяц";
+        String type = "Без даты";
         if (!task.schedule().isEmpty()) {
             String[] parts = task.schedule().split(":", 3);
-            info = switch (parts[0]) {
-                case "A" -> "Ежедневно · " + date.format(dateFormat);
-                case "W" -> "Еженедельно · " + date.format(dateFormat);
-                case "M" -> "Ежемесячно · " + date.format(dateFormat);
-                default -> LocalDate.parse(parts[1]).format(dateFormat);
+            type = switch (parts[0]) {
+                case "A" -> "Ежедневно";
+                case "W" -> "Еженедельно";
+                case "M" -> "Ежемесячно";
+                default -> "Разовая";
             };
-            info += "  ·  " + parts[2];
+            LocalDate event = task.recurring() ? date : LocalDate.parse(parts[1]);
+            info = event.format(dateFormat) + "   ·   " + parts[2];
         }
+        Label badge = label(checked ? "Готово" : type, "badge");
+        badge.getStyleClass().add(marker(task, checked));
+        badge.setMinWidth(Region.USE_PREF_SIZE);
         Label title = label(task.title(), checked ? "done" : "task");
         title.setWrapText(true);
-        VBox details = new VBox(4, title, label(info, "muted"));
+        VBox details = new VBox(5, title, line(7, label("◷", "clock"), label(info, "muted")));
         details.setMinWidth(0);
         HBox.setHgrow(details, Priority.ALWAYS);
-        Button remove = button("Удалить", "remove", () -> {
+        Button remove = button("\uE74D", "remove", () -> {
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
                     task.recurring() ? "Будут удалены все повторения и история выполнения." : task.title(),
                     ButtonType.YES, ButtonType.NO);
@@ -288,9 +309,11 @@ public class Planner extends Application {
             if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES)
                 update(() -> service.delete(task));
         });
+        remove.setAccessibleText("Удалить " + task.title());
+        remove.setTooltip(new Tooltip("Удалить задачу"));
         Region stripe = new Region();
         stripe.getStyleClass().addAll("stripe", marker(task, checked));
-        HBox card = line(14, stripe, box, details, remove);
+        HBox card = line(12, stripe, box, details, badge, remove);
         card.getStyleClass().add("card");
         return card;
     }
