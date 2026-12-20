@@ -1,0 +1,34 @@
+.root, .dialog-pane, .combo-box-popup, .date-picker-popup {
+    -fx-base: #252a39;
+    -fx-background: #141722;
+    -fx-background-color: #141722;
+    -fx-control-inner-background: #202432;
+    -fx-control-inner-background-alt: #242838;
+    -fx-text-background-color: #eef0fa;
+    -fx-accent: #7769eb;
+    -fx-focus-color: #948aff;
+    -fx-faint-focus-color: transparent;
+}
+.sidebar, .dialog-pane:header .header-panel { -fx-background-color: #1b1f2d; }
+.label, .button, .nav, .text-field, .list-cell, .date-cell { -fx-text-fill: #eef0fa; }
+.muted, .weekday, .done, .remove, .empty { -fx-text-fill: #abb3cb; }
+.text-field, .combo-box, .card {
+    -fx-background-color: #212636;
+    -fx-border-color: #33394e;
+    -fx-prompt-text-fill: #9ca6bf;
+}
+.text-field:focused { -fx-border-color: #948aff; }
+.nav:hover, .day:hover, .soft:hover, .arrow:hover { -fx-background-color: #2a3043; }
+.nav.active, .today, .day.active, .toggle-button.nav:selected, .theme, .theme:selected {
+    -fx-background-color: #363257;
+    -fx-text-fill: #c7c0ff;
+}
+.theme:selected { -fx-text-fill: #ffda83; }
+.theme:hover { -fx-background-color: #47416f; }
+.soft { -fx-text-fill: #b9afff; }
+.logo, .primary, .button:default { -fx-background-color: #695bdb; -fx-text-fill: white; }
+.primary:hover, .button:default:hover { -fx-background-color: #796ceb; }
+.check-box .box { -fx-background-color: #68728f, #212636; }
+.check-box:selected .box { -fx-background-color: #13945d; }
+.warning, .remove:hover { -fx-text-fill: #ff91a5; }
+.day-number { -fx-text-fill: white; }

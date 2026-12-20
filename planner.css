@@ -65,3 +65,15 @@
 .check-box:selected .box { -fx-background-color: #13945d; }
 .check-box:selected .mark { -fx-background-color: white; }
 .primary:hover { -fx-background-color: #4541be; }
+.theme, .theme:selected {
+    -fx-font-family: "Segoe UI Symbol";
+    -fx-font-size: 19px;
+    -fx-background-color: #eeedff;
+    -fx-background-radius: 10;
+    -fx-text-fill: #504cc4;
+    -fx-padding: 0;
+    -fx-min-width: 34;
+    -fx-pref-height: 34;
+    -fx-cursor: hand;
+}
+.theme:hover { -fx-background-color: #dddbff; }

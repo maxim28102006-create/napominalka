@@ -5,6 +5,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import java.util.prefs.Preferences;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.*;
@@ -15,6 +16,25 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public class Planner extends Application {
+    private final Preferences settings = Preferences.userRoot().node("ru/mirea/napominalka");
+    private final String baseCss = Path.of("planner.css").toUri().toString();
+    private final String darkCss = Path.of("dark.css").toUri().toString();
+    private final ToggleButton theme = new ToggleButton();
+
+    private void applyTheme(Scene scene) {
+        boolean dark = theme.isSelected();
+        if (dark) scene.getStylesheets().setAll(baseCss, darkCss);
+        else scene.getStylesheets().setAll(baseCss);
+        String action = dark ? "Включить светлую тему" : "Включить тёмную тему";
+        theme.setText(dark ? "☀" : "☾");
+        theme.setAccessibleText(action);
+        theme.setTooltip(new Tooltip(action));
+    }
+
+    private void styleDialog(DialogPane pane) {
+        pane.getStylesheets().setAll(baseCss);
+        if (theme.isSelected()) pane.getStylesheets().add(darkCss);
+    }
     private final Locale ru = Locale.forLanguageTag("ru");
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", ru);
     private final VBox rows = new VBox(10);
@@ -72,7 +92,9 @@ public class Planner extends Application {
             return;
         }
         sidebar.getStyleClass().add("sidebar");
-        sidebar.getChildren().add(line(10, label("✓", "logo"), label("Напоминалка", "brand")));
+        theme.getStyleClass().add("theme");
+        theme.setSelected(settings.getBoolean("dark", true));
+        sidebar.getChildren().add(line(6, label("✓", "logo"), label("Напоминалка", "brand"), spacer(), theme));
         sidebar.getChildren().add(new Region());
         for (int i = 0; i < filters.length; i++) {
             int index = i;
@@ -106,7 +128,11 @@ public class Planner extends Application {
         root = new BorderPane(main);
         root.setLeft(sidebar);
         Scene scene = new Scene(root, 980, 650);
-        scene.getStylesheets().add(Path.of("planner.css").toUri().toString());
+        applyTheme(scene);
+        theme.setOnAction(e -> {
+            applyTheme(scene);
+            settings.putBoolean("dark", theme.isSelected());
+        });
         stage.setScene(scene);
         stage.setTitle("Напоминалка");
         stage.setMinWidth(850);
@@ -250,6 +276,7 @@ public class Planner extends Application {
                     task.recurring() ? "Будут удалены все повторения и история выполнения." : task.title(),
                     ButtonType.YES, ButtonType.NO);
             confirm.initOwner(window);
+            styleDialog(confirm.getDialogPane());
             confirm.setTitle("Удаление задачи");
             confirm.setHeaderText("Удалить задачу?");
             if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES)
@@ -267,7 +294,7 @@ public class Planner extends Application {
         dialog.initOwner(window);
         dialog.setTitle("Новая задача");
         DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().addAll(root.getScene().getStylesheets());
+        styleDialog(pane);
         TextField name = new TextField();
         name.setPromptText("Например, йога");
         ComboBox<String> repeat = new ComboBox<>();
@@ -363,6 +390,7 @@ public class Planner extends Application {
 
     private void error(Exception ex) {
         Alert alert = new Alert(Alert.AlertType.ERROR, ex.getMessage());
+        styleDialog(alert.getDialogPane());
         alert.setHeaderText("Не удалось загрузить или сохранить задачи");
         alert.showAndWait();
     }
