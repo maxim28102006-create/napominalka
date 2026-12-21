@@ -17,7 +17,7 @@ import java.awt.TrayIcon;
 import java.awt.image.BufferedImage;
 
 public final class ReminderService {
-    private static final Path CHECK_FILE = Path.of("last-check.txt");
+    private static final Path CHECK_FILE = Database.DATA.resolve("last-check.txt");
     private final Set<String> reminded = new HashSet<>();
     private TrayIcon trayIcon;
     private final TaskService service;
@@ -90,7 +90,7 @@ public final class ReminderService {
     }
 
     private static void saveLastCheck(LocalDateTime now) throws IOException {
-        Path temp = Files.createTempFile(Path.of("."), "last-check-", ".tmp");
+        Path temp = Files.createTempFile(Database.DATA, "last-check-", ".tmp");
         try {
             Files.writeString(temp, now.toString(), StandardCharsets.UTF_8);
             Files.move(temp, CHECK_FILE, java.nio.file.StandardCopyOption.ATOMIC_MOVE,

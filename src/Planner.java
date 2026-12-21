@@ -17,8 +17,8 @@ import java.util.concurrent.Executors;
 
 public class Planner extends Application {
     private final Preferences settings = Preferences.userRoot().node("ru/mirea/napominalka");
-    private final String baseCss = Path.of("planner.css").toUri().toString();
-    private final String darkCss = Path.of("dark.css").toUri().toString();
+    private final String baseCss = Database.LOCAL ? Planner.class.getResource("/planner.css").toExternalForm() : Path.of("planner.css").toUri().toString();
+    private final String darkCss = Database.LOCAL ? Planner.class.getResource("/dark.css").toExternalForm() : Path.of("dark.css").toUri().toString();
     private final ToggleButton theme = new ToggleButton();
 
     private void applyTheme(Scene scene) {

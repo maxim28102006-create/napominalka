@@ -22,7 +22,7 @@ public final class TaskRepository {
                 create.executeUpdate();
             }
             boolean imported;
-            try (var find = db.prepareStatement("SELECT user_id, imported FROM users WHERE username=? FOR UPDATE")) {
+            try (var find = db.prepareStatement("SELECT user_id, imported FROM users WHERE username=?" + (Database.LOCAL ? "" : " FOR UPDATE"))) {
                 find.setString(1, name);
                 try (var rows = find.executeQuery()) {
                     rows.next();
@@ -84,6 +84,11 @@ public final class TaskRepository {
         }
     }
 
+    private static LocalDate date(ResultSet rows, int index) throws SQLException {
+        String value = rows.getString(index);
+        return value == null ? null : LocalDate.parse(value);
+    }
+
     public List<Task> findAll() throws SQLException {
         List<Task> loaded = new ArrayList<>();
         String sql = "SELECT t.task_id,note,completed,schedule,occurrence_date,sent_on FROM tasks t "
@@ -98,9 +103,9 @@ public final class TaskRepository {
                         current = new Task(id, rows.getString(2), rows.getBoolean(3), rows.getString(4), new HashSet<>());
                         loaded.add(current);
                     }
-                    LocalDate date = rows.getObject(5, LocalDate.class);
+                    LocalDate date = date(rows, 5);
                     if (date != null) current.dates().add(date);
-                    LocalDate sent = rows.getObject(6, LocalDate.class);
+                    LocalDate sent = date(rows, 6);
                     if (sent != null) current.reminderDates().add(sent);
                 }
             }
@@ -112,9 +117,9 @@ public final class TaskRepository {
                 try (var rows = query.executeQuery()) {
                     while (rows.next()) {
                         Task task = byId.get(rows.getLong(1));
-                        LocalDate day = rows.getObject(2, LocalDate.class);
+                        LocalDate day = date(rows, 2);
                         if (task != null && task.recurring())
-                            task.edits().put(day, new Task.Event(day, rows.getObject(3, LocalDateTime.class), rows.getString(4), rows.getBoolean(5)));
+                            task.edits().put(day, new Task.Event(day, Database.LOCAL ? LocalDateTime.parse(rows.getString(3)) : rows.getObject(3, LocalDateTime.class), rows.getString(4), rows.getBoolean(5)));
                     }
                 }
             }
@@ -146,7 +151,10 @@ public final class TaskRepository {
     }
 
     public void edit(Task original, String title, String schedule) throws SQLException {
-        String sql = "WITH changed AS (UPDATE tasks SET note=?, schedule=?, "
+        String sql = Database.LOCAL
+                ? "UPDATE tasks SET note=?,schedule=?,completed=CASE WHEN ? THEN false ELSE completed END "
+                    + "WHERE task_id=? AND user_id=? AND note=? AND schedule=? RETURNING task_id"
+                : "WITH changed AS (UPDATE tasks SET note=?, schedule=?, "
                 + "completed=CASE WHEN ? THEN false ELSE completed END "
                 + "WHERE task_id=? AND user_id=? AND note=? AND schedule=? RETURNING task_id), "
                 + "cleared AS (DELETE FROM task_edits WHERE NOT cancelled AND task_id IN (SELECT task_id FROM changed)) "
@@ -170,7 +178,10 @@ public final class TaskRepository {
     }
 
     public boolean claimReminder(long id, LocalDate today) throws SQLException {
-        String sql = "WITH claimed AS (UPDATE tasks SET last_reminder=? WHERE task_id=? AND user_id=? "
+        String sql = Database.LOCAL
+                ? "UPDATE tasks SET last_reminder=? WHERE task_id=? AND user_id=? "
+                    + "AND NOT completed AND schedule='' AND (last_reminder IS NULL OR last_reminder<=?)"
+                : "WITH claimed AS (UPDATE tasks SET last_reminder=? WHERE task_id=? AND user_id=? "
                 + "AND NOT completed AND schedule='' AND (last_reminder IS NULL OR last_reminder<=?) "
                 + "RETURNING task_id, last_reminder) INSERT INTO undated_reminders(task_id, sent_on) "
                 + "SELECT task_id, last_reminder FROM claimed ON CONFLICT DO NOTHING";
@@ -185,7 +196,11 @@ public final class TaskRepository {
 
     public void deleteOne(Task task, LocalDate day) throws SQLException {
         Task.Event item = task.event(day);
-        String sql = "WITH skipped AS (INSERT INTO task_edits(task_id,original_day,event_time,title,cancelled) "
+        String sql = Database.LOCAL
+                ? "INSERT INTO task_edits(task_id,original_day,event_time,title,cancelled) "
+                    + "SELECT task_id,?,?,?,true FROM tasks WHERE task_id=? AND user_id=? AND note=? AND schedule=? "
+                    + "ON CONFLICT(task_id,original_day) DO UPDATE SET cancelled=true RETURNING task_id"
+                : "WITH skipped AS (INSERT INTO task_edits(task_id,original_day,event_time,title,cancelled) "
                 + "SELECT task_id,?,?,?,true FROM tasks WHERE task_id=? AND user_id=? AND note=? AND schedule=? "
                 + "ON CONFLICT(task_id,original_day) DO UPDATE SET cancelled=true RETURNING task_id,original_day), "
                 + "cleared AS (DELETE FROM task_completions c USING skipped s "
